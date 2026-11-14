@@ -6,6 +6,7 @@ mod install;
 mod notify;
 mod risk;
 mod source;
+mod spike;
 pub mod statusline_original;
 mod tray;
 mod window;
@@ -200,11 +201,17 @@ pub fn run() {
             trail::set_trail_enabled,
             hotkey::inbox_hotkey,
             hotkey::set_inbox_hotkey,
-            hotkey::inbox_return
+            hotkey::inbox_return,
+            spike::spike_set,
+            spike::spike_drag_begin,
+            spike::spike_drag_tick,
+            spike::spike_drag_end,
+            spike::spike_resize
         ])
         .on_window_event(|w, e| window::on_event(w, e))
         .setup(|app| {
             window::setup(app)?;
+            spike::setup(app)?;
             let handle = app.handle().clone();
             let store = Store::new(Box::new(move |snap: &Snapshot| {
                 log_snapshot(snap);

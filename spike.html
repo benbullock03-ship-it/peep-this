@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>AV-34 spike</title>
+    <link rel="stylesheet" href="/src/fonts.css" />
+    <style>
+      html, body { margin: 0; background: transparent; overflow: hidden; height: 100%; }
+      body { font: 12px "IBM Plex Sans", sans-serif; color: #EDE9F2; user-select: none; }
+      .card {
+        position: absolute; inset: 24px; box-sizing: border-box;
+        background: #1A1820; border: 2px solid #EDE9F2; box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.45);
+        display: flex; flex-direction: column;
+      }
+      .bar {
+        height: 22px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px;
+        background: repeating-linear-gradient(0deg, #F7D64A 0 2px, #1A1820 2px 4px);
+        border-bottom: 2px solid #EDE9F2; cursor: grab;
+      }
+      .bar span { background: #1A1820; padding: 0 4px; font-family: Fredoka, sans-serif; }
+      .grip { margin-left: auto; background: #A49FB0; color: #141218; padding: 0 4px; cursor: move; }
+      .body { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+      .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      button, select { font: inherit; background: #141218; color: #EDE9F2; border: 2px solid #7D7889; padding: 0 4px; }
+      #log { font-family: "IBM Plex Mono", monospace; color: #A49FB0; white-space: pre; font-size: 11px; }
+    </style>
+    <script type="module" src="/src/spike.ts"></script>
+  </head>
+  <body>
+    <div class="card">
+      <div class="bar" data-tauri-drag-region><span data-tauri-drag-region>native drag</span><span id="grip" class="grip">manual drag</span></div>
+      <div class="body">
+        <div class="row">
+          <peep-bot state="idle" color="yellow" size="48"></peep-bot>
+          <div id="scale"></div>
+        </div>
+        <div class="row">
+          <label><input id="magnet" type="checkbox" checked /> magnet</label>
+          <select id="click">
+            <option value="0">clicks: window rect</option>
+            <option value="1">clicks: window region</option>
+            <option value="2">clicks: hit-test poll</option>
+          </select>
+        </div>
+        <div class="row">
+          <label><input id="bottom" type="checkbox" checked /> anchor bottom</label>
+          <label><input id="one" type="checkbox" checked /> one SetWindowPos</label>
+        </div>
+        <div class="row">
+          <button data-h="320" data-steps="5">grow stepped</button>
+          <button data-h="200" data-steps="5">shrink stepped</button>
+          <button data-h="320" data-steps="1">grow instant</button>
+          <button data-h="200" data-steps="1">shrink instant</button>
+        </div>
+        <div id="log"></div>
+      </div>
+    </div>
+  </body>
+</html>
