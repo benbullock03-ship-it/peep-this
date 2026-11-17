@@ -1,7 +1,15 @@
+// @ts-expect-error type error without @types/node package
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { bubbleFor, bubbleLine, nextStep, signFor } from "./bubble";
+import { bubbleFor, bubbleLine, FLOPPIES, nextStep, signFor } from "./bubble";
 import type { Session } from "./model";
 import { toRowView } from "./rowView";
+
+it("FLOPPIES names every folder under plugin/skills/", () => {
+  const dirs: { name: string; isDirectory(): boolean }[] = readdirSync(new URL("../plugin/skills", import.meta.url), { withFileTypes: true });
+  const folders = dirs.filter((d) => d.isDirectory()).map((d) => d.name);
+  expect(Object.keys(FLOPPIES).sort()).toEqual(folders.sort());
+});
 
 const live = { alive: true };
 const ticket = { id: "AV-34", title: "chip contrast" };

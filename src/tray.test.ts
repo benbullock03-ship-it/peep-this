@@ -1,5 +1,5 @@
 // @ts-expect-error type error without @types/node package
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FLOPPIES } from "./bubble";
 import { hintText, jumpCommand, TRAY, TRAY_SHOWN } from "./tray";
@@ -37,6 +37,13 @@ it("every name in PEEP_SKILLS maps to its own floppy sprite", () => {
 it("orders the tray Core then Extras, six shown and the rest behind +N", () => {
   expect(TRAY.slice(0, TRAY_SHOWN).map((f) => f.skill)).toEqual(["walk", "qt", "ticket", "shoot", "packup", "ducks"]);
   expect(TRAY.slice(TRAY_SHOWN).map((f) => f.skill)).toEqual(["sneak", "goose", "coderot", "bigpeep"]);
+});
+
+it("TRAY names every folder under plugin/skills/ except the hook-only ones", () => {
+  const HOOK_ONLY = ["tweet"];
+  const dirs: { name: string; isDirectory(): boolean }[] = readdirSync(new URL("../plugin/skills", import.meta.url), { withFileTypes: true });
+  const folders = dirs.filter((d) => d.isDirectory() && !HOOK_ONLY.includes(d.name)).map((d) => d.name);
+  expect(TRAY.map((f) => f.skill).sort()).toEqual(folders.sort());
 });
 
 it("tweet seats on the plank but has no tray cell", () => {

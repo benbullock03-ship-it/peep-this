@@ -2032,6 +2032,21 @@ mod tests {
     }
 
     #[test]
+    fn peep_skills_match_plugin_folders() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/skills");
+        let mut folders: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().unwrap().is_dir())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        folders.sort();
+        let mut skills: Vec<&str> = PEEP_SKILLS.to_vec();
+        skills.sort();
+        assert_eq!(skills, folders);
+    }
+
+    #[test]
     fn next_line_needs_a_peep_skill_and_a_new_run_clears_it() {
         let next = |l: &str| Event::TranscriptNext { line: l.into() };
         let s = run(vec![(Event::UserPromptSubmit, T0 + 1), (next("/peep:ticket AV-1"), T0 + 2)]);

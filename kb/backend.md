@@ -40,5 +40,6 @@
 
 - Cheer and greet outrank the rest because they are brief and would otherwise never be seen.
 - Command hooks instead of http hooks: Claude Code reported every refused connection as a hook error while the widget was closed; the relay stays silent.
+- Considered, rejected: state.rs owning the skill list for the snapshot; the lists differ on purpose and sprite columns, verbs and tray copy are frontend data, so parity tests against plugin/skills/ guard them instead (AV-151).
 
-last touched: AV-136, 2026-11-17
+last touched: AV-151, 2026-11-17
