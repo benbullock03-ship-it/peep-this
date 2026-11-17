@@ -1,7 +1,7 @@
 ---
 id: AV-140
 title: Beta issue template that asks for the counter paste
-status: doing
+status: closed
 depends: [AV-137]
 ---
 
