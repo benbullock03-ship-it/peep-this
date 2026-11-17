@@ -26,6 +26,7 @@
 
 - A first transcript scan ignores `next:` lines, and `peep_ran` is not persisted, so a widget restart shows no signpost until the next Peep skill run.
 
+- A plain `#[tauri::command]` runs on the main thread and freezes the window ("Not Responding"); long commands like `install_integration`/`uninstall_integration` are `#[tauri::command(async)]`.
 - The token never goes in `settings.json`; install and uninstall recognise both old http hook entries and command ones, so upgrades replace them.
 - The relay's `PermissionRequest` read waits 70s (hold 60s, under the 75s hook timeout); the constant is duplicated because the bin cannot include `approve.rs`.
 - Hook commands are shell form and rely on Git Bash, like the statusLine.
@@ -45,4 +46,4 @@
 - Command hooks instead of http hooks: Claude Code reported every refused connection as a hook error while the widget was closed; the relay stays silent.
 - Considered, rejected: state.rs owning the skill list for the snapshot; the lists differ on purpose and sprite columns, verbs and tray copy are frontend data, so parity tests against plugin/skills/ guard them instead (AV-151).
 
-last touched: AV-150, 2026-11-17
+last touched: AV-148, 2026-11-17

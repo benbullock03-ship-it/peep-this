@@ -1,7 +1,7 @@
 ---
 id: AV-148
 title: Run the integration install off the UI thread
-status: doing
+status: closed
 depends: []
 ---
 
