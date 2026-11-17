@@ -1,7 +1,7 @@
 ---
 id: AV-139
 title: README pitch and GIF
-status: done
+status: closed
 depends: [AV-129]
 ---
 
