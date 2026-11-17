@@ -82,15 +82,16 @@ pub fn resolve(
     pid: u32,
     hint: Option<&str>,
 ) -> Option<WindowInfo> {
-    for p in ancestors(table, pid) {
-        if let Some(w) = pick_window(windows, p, hint) {
-            return Some(w.clone());
-        }
-    }
-    windows
-        .iter()
-        .find(|w| table.get(&w.pid).is_some_and(|e| e.exe.eq_ignore_ascii_case("WindowsTerminal.exe")))
-        .cloned()
+    own_window(table, windows, pid, hint).or_else(|| {
+        windows
+            .iter()
+            .find(|w| table.get(&w.pid).is_some_and(|e| e.exe.eq_ignore_ascii_case("WindowsTerminal.exe")))
+            .cloned()
+    })
+}
+
+fn own_window(table: &HashMap<u32, ProcEntry>, windows: &[WindowInfo], pid: u32, hint: Option<&str>) -> Option<WindowInfo> {
+    ancestors(table, pid).into_iter().find_map(|p| pick_window(windows, p, hint).cloned())
 }
 
 fn folder_hint(cwd: &str) -> Option<&str> {
@@ -103,7 +104,8 @@ pub fn focus_pid_hint(pid: u32, hint: Option<&str>) -> Result<(), FocusError> {
     sys::bring_to_front(w.hwnd)
 }
 
-/// Whether the window `focus_session` would raise for this session is already the foreground window.
+/// Whether this session's own terminal is the foreground window. Unlike `resolve`, no Windows Terminal
+/// fallback: under handoff any WT window would match and release a held approval at once (AV-152).
 pub fn terminal_is_foreground(pid: u32, cwd: &str) -> bool {
     if !cfg!(windows) || pid == 0 {
         return false;
@@ -119,7 +121,7 @@ pub fn is_foreground(
     pid: u32,
     hint: Option<&str>,
 ) -> bool {
-    resolve(table, windows, pid, hint).is_some_and(|w| foreground == Some(w.hwnd))
+    own_window(table, windows, pid, hint).is_some_and(|w| foreground == Some(w.hwnd))
 }
 
 pub fn foreground_window() -> Option<isize> {
@@ -459,6 +461,15 @@ mod tests {
         t.insert(70, p(50, "WindowsTerminal.exe", None));
         let wins = [w(1, 50, "Desktop"), w(3, 70, "Command Prompt")];
         assert_eq!(resolve(&t, &wins, 10, None).unwrap().hwnd, 3);
+    }
+
+    #[test]
+    fn focus_handoff_terminal_never_counts_as_foreground() {
+        let mut t = HashMap::from([(10, p(20, "claude.exe", None)), (20, p(50, "cmd.exe", None)), (50, p(1, "explorer.exe", None))]);
+        t.insert(70, p(50, "WindowsTerminal.exe", None));
+        let wins = [w(3, 70, "Other session"), w(4, 70, "This session")];
+        assert!(!is_foreground(&t, &wins, Some(3), 10, None));
+        assert!(!is_foreground(&t, &wins, Some(4), 10, None));
     }
 
     #[test]
