@@ -1,5 +1,13 @@
 # Peep This
 
+**It tells you what to do next.**
+
+![Peep This suggests the next step, a click copies it and focuses the terminal, then a permission prompt is allowed from the widget](docs/peep-this-demo.gif)
+
+```
+claude plugin marketplace add benbullock03-ship-it/peep-this && claude plugin install peep@peep-this
+```
+
 An always-on-top desktop companion for Claude Code. It lists the Claude Code sessions running on your machine, each with a peep (a small pixel marshmallow) that shows what the session is doing. It tells you when a session needs you, shows context-window and rate-limit usage, and lets you answer permission prompts from the widget. It ships with the `peep` skill pack, a set of Claude Code skills that teach a working rhythm.
 
 ## Where it stands
