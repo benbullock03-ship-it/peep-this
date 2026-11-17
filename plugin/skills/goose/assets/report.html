@@ -326,6 +326,29 @@ body { margin: 0; }
 @container (max-width: 899px) {
   .go-topic { grid-template-columns: minmax(0, 1fr); }
 }
+/* AV-146 concept map: card fields, guessed links, the pinned panel. Appended to goose.css by bake.mjs. */
+.gnode.big { width: 180px; }
+.gnode.big .gcard { height: 110px; gap: 3px; }
+.gnode.big .gcard p { margin: 0; font-size: 11px; line-height: 14px; overflow: hidden; }
+.gnode.big .gp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+.gnode.big .gk, .gnode.big .ge, .gnode.big .gc { white-space: nowrap; text-overflow: ellipsis; color: var(--ps-muted); }
+.gnode.sel .gcard { background: var(--ps-panel-2); box-shadow: 0 0 0 2px var(--ps-accent); }
+.gedge.guess { display: none; background: repeating-linear-gradient(90deg, var(--gr-edge) 0 4px, transparent 4px 8px); }
+.go-map.show-guesses .gedge.guess { display: block; }
+.go-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ps-muted); cursor: pointer; }
+.go-offer { font-size: 12px; }
+.go-pin { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 2px solid var(--ps-edge); background: var(--go-paper); }
+.go-pin[hidden] { display: none; }
+.go-pin header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.go-pin h2 { margin: 0; font: 600 14px 'IBM Plex Mono', monospace; }
+.go-pin h3 { margin-top: 6px; }
+.go-pin .go-m { margin: 0; font: 12px/1.45 'IBM Plex Sans', system-ui, sans-serif; color: var(--ps-muted); }
+.go-pin .go-files li span { color: var(--ps-muted); }
+.go-pin .go-files { max-height: 260px; overflow-y: auto; }
+.go-unpin { padding: 0 6px; border: 0; background: none; color: var(--ps-muted); font: 600 16px 'IBM Plex Mono', monospace; cursor: pointer; }
+.go-pin button.go-chip { border: 0; background: none; font-family: inherit; cursor: pointer; }
+.go-pin button.go-chip:hover { box-shadow: inset 0 0 0 2px var(--ps-accent); }
+.go-arow .gnode.big { width: auto; cursor: pointer; }
 
 </style>
 </head>
@@ -689,47 +712,71 @@ body { margin: 0; }
   const needs = (id, edges) => edges.filter((e) => e[0] === id).map((e) => e[1]);
   const usedBy = (id, edges) => edges.filter((e) => e[1] === id).map((e) => e[0]);
 
+  const base = (f) => f.split('/').pop();
+  const SMALL = { w: 120, mid: 57, low: 84, h: 78 }, BIG = { w: 180, mid: 57, low: 154, h: 148 };
+
+  // Map cards carry the concept's card (purpose, key files, entry points, counts); topic slices keep the small card.
   function area(a, sessions, tag, style) {
     const here = sessions.filter((p) => p.area === a.id);
     const blocks = Array.from({ length: Math.min(16, Math.ceil(a.files / 3)) }, (_, i) => `<i${i < (a.editing || 0) ? ' class="on"' : ''}></i>`).join('');
     const label = `${a.id}, ${a.files} files` + (here.length ? `, ${here.length} session${here.length > 1 ? 's' : ''} editing` : '');
-    return `<${tag} class="gnode${here.some((p) => p.state === 'waiting') ? ' att' : ''}" data-id="${esc(a.id)}"${style ? ` style="${style}"` : ''}${tag === 'button' ? ` aria-label="${esc(label)}"` : ''}>
+    const card = a.purpose != null ? `<p class="gp">${esc(a.purpose)}</p><p class="gk">${(a.key || []).map((f) => esc(base(f))).join(' · ')}</p>
+      <p class="ge">${a.entries?.length ? esc(a.entries.slice(0, 2).map((e) => e.split(' ').pop()).join(', ')) + (a.entries.length > 2 ? ` +${a.entries.length - 2}` : '') : 'no entry points'}</p>
+      <p class="gc">needs ${a.needs.length} · used by ${a.usedBy.length}</p>` : '';
+    return `<${tag} class="gnode${card ? ' big' : ''}${here.some((p) => p.state === 'waiting') ? ' att' : ''}" data-id="${esc(a.id)}"${style ? ` style="${style}"` : ''}${tag === 'button' ? ` aria-label="${esc(label)}"` : ''}>
       <div class="gstand">${here.slice(0, 2).map((p) => peep(p, 32)).join('')}</div><span class="gplank"></span>
-      <div class="gcard"><div class="gn">${esc(a.id)}<span>${a.files}</span></div><div class="gfiles">${blocks}</div></div></${tag}>`;
+      <div class="gcard"><div class="gn">${esc(a.id)}<span>${a.files}</span></div><div class="gfiles">${blocks}</div>${card}</div></${tag}>`;
   }
 
-  function drawn(areas, edges, sessions, pitch, pad, rowPitch, tag) {
+  function drawn(areas, edges, sessions, pitch, pad, rowPitch, tag, guesses = [], G = SMALL) {
     const at = {};
     let html = areas.map((a) => { const x = pad + a.col * pitch, y = pad + a.row * rowPitch; at[a.id] = { x, y, r: a.row, c: a.col }; return area(a, sessions, tag, `left:${x}px;top:${y}px`); }).join('');
-    const seg = (x, y, w, h, a, b) => { html += `<span class="gedge" data-a="${esc(a)}" data-b="${esc(b)}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"></span>`; };
+    let cls = 'gedge';
+    const seg = (x, y, w, h, a, b) => { html += `<span class="${cls}" data-a="${esc(a)}" data-b="${esc(b)}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"></span>`; };
     const hseg = (xa, xb, y, a, b) => seg(Math.min(xa, xb), y, Math.abs(xb - xa) + 2, 2, a, b);
     const vseg = (x, ya, yb, a, b) => seg(x, Math.min(ya, yb), 2, Math.abs(yb - ya) + 2, a, b);
-    let far = 0;
-    edges.forEach(([a, b]) => {
+    let far = 0, lane = 0;
+    const line = ([a, b]) => {
       const A = at[a], B = at[b];
       if (!A || !B) return;
-      const x1 = A.x + 120, y1 = A.y + 57, y2 = B.y + 57, mx = x1 + 12 + (A.r % 8) * 12;
+      const x1 = A.x + G.w, y1 = A.y + G.mid + (lane % 4) * 4, y2 = B.y + G.mid + (lane % 4) * 4, mx = x1 + 12 + (lane++ % 8) * ((pitch - G.w - 30) / 8);
       if (B.c - A.c === 1) { hseg(x1, mx, y1, a, b); vseg(mx, y1, y2, a, b); hseg(mx, B.x, y2, a, b); }
       else {
-        const gy = B.y + 84 + (far % 3) * 4, bx = B.x - 14 - (far % 3) * 4;
+        const gy = B.y + G.low + (far % 3) * 4, bx = B.x - 14 - (far % 3) * 4;
         far++;
         hseg(x1, mx, y1, a, b); vseg(mx, y1, gy, a, b); hseg(mx, bx, gy, a, b); vseg(bx, gy, y2, a, b); hseg(bx, B.x, y2, a, b);
       }
       seg(B.x - 6, y2 - 2, 6, 6, a, b);
-    });
-    const w = 2 * pad + Math.max(0, ...areas.map((a) => a.col)) * pitch + 120, h = 2 * pad + Math.max(0, ...areas.map((a) => a.row)) * rowPitch + 78 + (far ? 16 : 0);
+    };
+    edges.forEach(line);
+    cls = 'gedge guess';
+    guesses.forEach(line);
+    const w = 2 * pad + Math.max(0, ...areas.map((a) => a.col)) * pitch + G.w, h = 2 * pad + Math.max(0, ...areas.map((a) => a.row)) * rowPitch + G.h + (far ? 16 : 0);
     return { html, w, h };
   }
 
   function map() {
-    const S = D.sessions, g = drawn(D.areas, D.edges, S, 240, 20, 112, 'button');
+    const S = D.sessions, guesses = D.guesses || [], g = drawn(D.areas, D.edges, S, 260, 20, 184, 'button', guesses, BIG);
     const chips = (ids) => ids.length ? `<div class="go-chips">${ids.map((i) => `<span class="go-chip">${esc(i)}</span>`).join('')}</div>` : '';
-    return `<div class="go-mapwrap">
+    return `${D.offer ? `<p class="go-none go-offer">${code(D.offer)}</p>` : ''}
+      ${guesses.length ? `<label class="go-toggle"><input type="checkbox" id="guesses"> Show guesses (${guesses.length} links graphify inferred, not extracted)</label>` : ''}
+      <div class="go-mapwrap">
       <div class="go-mapbox"><div class="go-map" id="map" style="width:${g.w}px;height:${g.h}px">${g.html}</div></div>
       <div class="go-list">${D.areas.map((a) => { const n = needs(a.id, D.edges), u = usedBy(a.id, D.edges);
-        return `<div class="go-arow">${area(a, S, 'div')}<div class="go-needs"><span>${n.length ? 'needs' : 'needs nothing'}</span>${chips(n)}<span>${u.length ? 'used by' : 'used by nothing'}</span>${chips(u)}</div></div>`; }).join('')}</div>
-      <div class="go-side"><h2 class="go-h">Sessions on the map</h2>${S.length ? S.map((p) => `<div class="go-sess st-${p.state}"><span class="who">${peep(p, 32)}<span class="go-plank"></span></span><span class="nm">${esc(p.name)}<small>on ${esc(p.area)}</small></span><span class="go-state">${p.state}</span></div>`).join('')
+        return `<div class="go-arow">${area(a, S, 'button')}<div class="go-needs"><span>${n.length ? 'needs' : 'needs nothing'}</span>${chips(n)}<span>${u.length ? 'used by' : 'used by nothing'}</span>${chips(u)}</div></div>`; }).join('')}</div>
+      <div class="go-side"><section class="go-pin" id="pin" hidden></section><h2 class="go-h">Sessions on the map</h2>${S.length ? S.map((p) => `<div class="go-sess st-${p.state}"><span class="who">${peep(p, 32)}<span class="go-plank"></span></span><span class="nm">${esc(p.name)}<small>on ${esc(p.area)}</small></span><span class="go-state">${p.state}</span></div>`).join('')
         : '<p class="go-none">No sessions are editing this repo right now. The map still shows what needs what.</p>'}</div></div>`;
+  }
+
+  // The pinned concept: its files, strongest named calls each way, and the concepts it touches.
+  function pinned(a) {
+    const touches = [...new Set([...a.needs, ...a.usedBy])];
+    const calls = (xs, out) => xs.length ? `<ul class="go-files">${xs.map((x) => `<li>${out ? `${esc(x.name)} <span>→ ${esc(x.concept)} · ${esc(base(x.file))}</span>` : `<span>${esc(x.concept)} · ${esc(base(x.file))}${x.n > 1 ? ` +${x.n - 1}` : ''} →</span> ${esc(x.name)}`}</li>`).join('')}</ul>` : '<p class="go-m">none</p>';
+    return `<header><h2>${esc(a.id)}</h2><button type="button" class="go-unpin" aria-label="Unpin ${esc(a.id)}">×</button></header><p class="go-m">${esc(a.purpose)}</p>
+      ${a.entries.length ? `<h3 class="go-h">Entry points</h3><p class="go-m">${esc(a.entries.join(', '))}</p>` : ''}
+      <h3 class="go-h">Calls out</h3>${calls(a.callsOut, true)}<h3 class="go-h">Called from</h3>${calls(a.callsIn, false)}
+      <h3 class="go-h">Touches</h3>${touches.length ? `<div class="go-chips">${touches.map((t) => `<button type="button" class="go-chip" data-pin="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '<p class="go-m">nothing</p>'}
+      <h3 class="go-h">Files (${a.fileList.length})</h3><ul class="go-files">${a.fileList.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`;
   }
 
   // Modules stacked as boxes, imports as right-angled links in their own lanes ending in a square; the deepened module is one thick box.
@@ -774,7 +821,7 @@ body { margin: 0; }
   }
 
   function topic() {
-    const g = drawn(D.slice.areas, D.slice.edges, D.sessions || [], 164, 12, 104, 'div');
+    const g = drawn(D.slice.areas.map(({ purpose, ...a }) => a), D.slice.edges, D.sessions || [], 164, 12, 104, 'div');
     return `<div><h1 class="go-q">${esc(D.question)}</h1><p class="go-asked">${esc(D.asked)}</p></div>
       <div class="go-topic"><article class="go-ans"><div class="go-short"><h2 class="go-h">In short</h2><p>${code(D.short)}</p></div>${D.answer.map((b) => b.h ? `<h2>${esc(b.h)}</h2>` : `<p>${code(b.p)}</p>`).join('')}</article>
       <aside class="go-aside"><h2 class="go-h">Files involved</h2><ul class="go-rows" style="border:2px solid var(--ps-edge)">${D.files.map((f) => `<li><span class="go-path">${esc(f.path)}</span><small>${esc(f.why)}</small></li>`).join('')}</ul>
@@ -782,7 +829,7 @@ body { margin: 0; }
   }
 
   const body = { map, health, topic }[D.kind]();
-  const legend = D.kind === 'map' ? '<span class="wide"><i class="ln"></i>needs, ends at the area needed</span><span><i class="sq"></i>3 files</span><span><i class="sq on"></i>being edited</span>' : '';
+  const legend = D.kind === 'map' ? '<span class="wide"><i class="ln"></i>needs, ends at the concept needed</span><span><i class="sq"></i>3 files</span><span><i class="sq on"></i>being edited</span><span>click a concept to pin it</span>' : '';
   document.getElementById('go').innerHTML = `<div class="go-win">
     <header class="go-head"><span class="go-title"><span class="fl"></span>Goose · ${KINDS[D.kind][0]}</span><span class="go-sub"><b>${esc(D.repo)}</b></span><span class="go-sub">${esc(D.date)}</span><span class="go-sub">${esc(D.commit)}</span></header>
     <nav class="go-tabs" aria-label="Reports">${Object.entries(KINDS).map(([k, [name, href]]) => `<a href="${href}"${k === D.kind ? ' aria-current="page"' : ''}>${name}</a>`).join('')}</nav>
@@ -791,12 +838,27 @@ body { margin: 0; }
 
   const m = document.getElementById('map');
   if (m) {
+    const pin = document.getElementById('pin');
+    let held = null;
     const mark = (id) => {
+      id = id || held;
       const near = id ? new Set([id, ...needs(id, D.edges), ...usedBy(id, D.edges)]) : null;
-      m.querySelectorAll('.gnode').forEach((n) => { n.classList.toggle('dim', !!near && !near.has(n.dataset.id)); n.classList.toggle('hot', n.dataset.id === id); });
+      m.querySelectorAll('.gnode').forEach((n) => { n.classList.toggle('dim', !!near && !near.has(n.dataset.id)); n.classList.toggle('hot', n.dataset.id === id); n.classList.toggle('sel', n.dataset.id === held); });
       m.querySelectorAll('.gedge').forEach((s) => { const on = s.dataset.a === id || s.dataset.b === id; s.classList.toggle('hot', on); s.classList.toggle('dim', !!id && !on); });
     };
+    const hold = (id) => {
+      held = held === id ? null : id;
+      const a = D.areas.find((x) => x.id === held);
+      pin.hidden = !a;
+      pin.innerHTML = a ? pinned(a) : '';
+      pin.querySelectorAll('[data-pin]').forEach((b) => { b.onclick = () => hold(b.dataset.pin); });
+      pin.querySelector('.go-unpin')?.addEventListener('click', () => hold(held));
+      mark(null);
+    };
     m.querySelectorAll('.gnode').forEach((n) => { n.onmouseenter = n.onfocus = () => mark(n.dataset.id); n.onmouseleave = n.onblur = () => mark(null); });
+    document.querySelectorAll('.gnode[data-id]').forEach((n) => { n.addEventListener('click', () => hold(n.dataset.id)); });
+    document.getElementById('guesses')?.addEventListener('change', (e) => m.classList.toggle('show-guesses', e.target.checked));
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && held) hold(held); });
   }
 
   // file:// pages may lack navigator.clipboard; fall back to a selected textarea.

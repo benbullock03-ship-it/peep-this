@@ -24,7 +24,7 @@ const sprite = (n) => "data:image/png;base64," + b64(design, "skill-pack-2", "sp
 const parts = {
   FONTS: FACES.map(([fam, w, f]) => `@font-face { font-family: '${fam}'; font-weight: ${w}; src: url(data:font/woff2;base64,${b64(fonts, f + ".woff2")}) format('woff2'); }`).join("\n"),
   TOKENS: ["skill-pack", "skill-pack-2", "goose-report"].map((d) => tokens(path.join(design, d, "tokens.css"))).join(""),
-  CSS: read(design, "goose-report", "goose.css"),
+  CSS: read(design, "goose-report", "goose.css") + read(here, "..", "assets", "map.css"),
   PEEP: read(here, "..", "assets", "peep.js").replace(/<\/script/gi, "<\\/script"),
   JS: read(here, "report-client.js"),
   FLOPPY_DARK: sprite("floppies-dark.png"),

@@ -5,7 +5,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { areaLinks, areaOf, buildImportMap, fromGraphify, layoutAreas, liveSessions, parseAreas, parsePatterns } from "./map.mjs";
+import { areaOf, buildImportMap, fromGraphify, layoutAreas, liveSessions, parseAreas, parsePatterns, readSources } from "./map.mjs";
+import { communitySummary, conceptMap, entryPoints, fallbackConcepts, layoutConcepts, mapMarkdown, namingState, readConcepts } from "./concepts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TITLES = { map: "Code map", health: "Repo health", topic: "Custom topic" };
@@ -18,25 +19,38 @@ function meta(root) {
   return { repo: path.basename(path.resolve(root)), date: new Date().toISOString().slice(0, 10), commit: git(root, "rev-parse", "--short", "HEAD") };
 }
 
+export const OFFER = "Built from imports and Tauri invoke/emit only. For calls between functions, install graphify (`uv tool install graphifyy`, then `/graphify .`) and rerun /peep:goose.";
+
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
 export function mapData(root, { graphify, sessionsDir, projectsDir } = {}) {
   const setup = path.join(root, ".peep", "setup.md");
   const areas = fs.existsSync(setup) ? parseAreas(fs.readFileSync(setup, "utf8")) : [];
-  const map = graphify ? fromGraphify(JSON.parse(fs.readFileSync(graphify, "utf8")), root, areas) : buildImportMap(root, areas);
-  const order = [...areas.map((a) => a.name), "other"].filter((n) => map.nodes.some((x) => x.area === n));
-  const edges = areaLinks(map);
-  const at = layoutAreas(order, edges);
+  const sources = readSources(root);
+  const base = buildImportMap(root, areas, sources);
+  const g = graphify ? JSON.parse(fs.readFileSync(graphify, "utf8")) : null;
+  const map = g ? fromGraphify(g, root, areas, base) : base;
+  const saved = readConcepts(root);
+  const naming = namingState(saved, g);
+  const cm = conceptMap(map, saved?.concepts?.length ? saved.concepts : fallbackConcepts(map, areas), entryPoints(root, sources));
+  const order = cm.concepts.map((c) => c.id);
+  const at = layoutConcepts(order, cm.links, cm.weight);
   const live = liveSessions(root, areas, sessionsDir, projectsDir);
-  const editing = (id) => new Set(live.flatMap((s) => s.edited).filter((f) => map.nodes.some((n) => n.id === f && n.area === id))).size;
-  const sessions = live.map((s) => ({ name: s.name, state: s.state, color: s.color, acc: s.accessory, area: s.areas[0] || "repo root" }));
+  const editing = (id) => new Set(live.flatMap((s) => s.edited).filter((f) => cm.of(f) === id)).size;
+  const sessions = live.map((s) => ({ name: s.name, state: s.state, color: s.color, acc: s.accessory, area: s.edited.length ? cm.of(s.edited[s.edited.length - 1]) : "repo root" }));
   const busy = new Set(sessions.map((s) => s.area).filter((a) => order.includes(a))).size;
-  const lead = `${order.length} area${order.length === 1 ? "" : "s"}, ${edges.length} link${edges.length === 1 ? "" : "s"}. ` +
-    (sessions.length ? `${sessions.length} session${sessions.length === 1 ? " is" : "s are"} editing ${busy} area${busy === 1 ? "" : "s"}.` : "No session is editing this repo right now.");
+  const lead = `${plural(order.length, "concept")}, ${plural(cm.links.length, "link")}. ` +
+    (sessions.length ? `${sessions.length} session${sessions.length === 1 ? " is" : "s are"} editing ${plural(busy, "concept")}.` : "No session is editing this repo right now.");
+  const engine = g ? "graphify" : "imports";
+  const m = meta(root);
   return {
-    map,
+    map, naming,
+    md: mapMarkdown({ ...m, engine, naming, concepts: cm.concepts, guesses: cm.guesses, offer: g ? "" : OFFER }),
     data: {
-      ...meta(root), kind: "map", lead, peep: "idle",
-      areas: order.map((id) => ({ id, col: at[id][0], row: at[id][1], files: map.nodes.filter((n) => n.area === id).length, editing: editing(id) })),
-      edges, sessions, foot: [graphify ? "from graphify" : "from imports"],
+      ...m, kind: "map", lead, peep: "idle",
+      areas: cm.concepts.map((c) => ({ ...c, col: at[c.id][0], row: at[c.id][1], files: c.files.length, fileList: c.files, editing: editing(c.id) })),
+      edges: cm.links, guesses: cm.guesses, sessions, offer: g ? "" : OFFER,
+      foot: [`from ${engine}`, naming === "fallback" ? "folder groups: no concepts.json yet" : naming === "stale" ? "concepts.json predates this graphify build" : "names from concepts.json"],
     },
   };
 }
@@ -93,8 +107,17 @@ export function sliceOf(full, ids) {
   return { areas: keep.map((a) => ({ ...a, col: at[a.id][0], row: at[a.id][1] })), edges, note: `${keep.length} of ${full.areas.length} areas.` };
 }
 
+// The groups the model names into concepts.json (SKILL.md step `name`).
+export function communities(root, graphify) {
+  const setup = path.join(root, ".peep", "setup.md");
+  const areas = fs.existsSync(setup) ? parseAreas(fs.readFileSync(setup, "utf8")) : [];
+  const g = graphify ? JSON.parse(fs.readFileSync(graphify, "utf8")) : null;
+  return { built_at_commit: g?.built_at_commit || null, groups: communitySummary(g, root, buildImportMap(root, areas), areas) };
+}
+
 export function run(kind, root, { graphify, dataFile, ...rest } = {}) {
-  if (!TITLES[kind]) throw new Error(`kind must be map, health or topic, got ${kind}`);
+  if (kind === "communities") return communities(root, graphify);
+  if (!TITLES[kind]) throw new Error(`kind must be map, health, topic or communities, got ${kind}`);
   const outDir = path.join(root, ".peep", "graph");
   fs.mkdirSync(outDir, { recursive: true });
   let data, extra = {};
@@ -102,7 +125,8 @@ export function run(kind, root, { graphify, dataFile, ...rest } = {}) {
     const m = mapData(root, { graphify, ...rest });
     data = m.data;
     fs.writeFileSync(path.join(outDir, "graph.json"), JSON.stringify(m.map, null, 1));
-    extra = { files: m.map.nodes.length, edges: m.map.edges.length, sessions: data.sessions.length, source: graphify ? "graphify" : "imports" };
+    fs.writeFileSync(path.join(outDir, "map.md"), m.md);
+    extra = { files: m.map.nodes.length, edges: m.map.edges.length, concepts: data.areas.length, links: data.edges.length, guesses: data.guesses.length, naming: m.naming, sessions: data.sessions.length, source: graphify ? "graphify" : "imports" };
   } else {
     if (!dataFile) throw new Error(`${kind} needs --data <file>`);
     data = { ...meta(root), foot: [], recs: [], sessions: [], ...JSON.parse(fs.readFileSync(dataFile, "utf8")), kind };

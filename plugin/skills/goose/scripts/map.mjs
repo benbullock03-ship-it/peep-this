@@ -65,11 +65,16 @@ function resolveRel(from, spec, files) {
   return null;
 }
 
+// Relative imports as { spec, names }: the bound names of `import { a, b as c } from`, else the spec's stem.
 function tsImports(src) {
   const out = [];
-  const re = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
+  const re = /(?:\bimport\s+(?:type\s+)?([^"';]*?)\s*\bfrom\s*|\bexport\s+[^"';]*?\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/g;
   let m;
-  while ((m = re.exec(src))) if (m[1].startsWith(".")) out.push(m[1]);
+  while ((m = re.exec(src))) {
+    if (!m[2].startsWith(".")) continue;
+    const names = (m[1] || "").replace(/[{}]/g, ",").split(",").map((s) => s.trim().replace(/^type\s+/, "").replace(/^\*\s+as\s+/, "").split(/\s+as\s+/)[0]).filter((s) => /^\w+$/.test(s));
+    out.push({ spec: m[2], names: names.length ? names : [path.posix.basename(m[2]).replace(/\.\w+$/, "")] });
+  }
   return out;
 }
 
@@ -101,8 +106,9 @@ function rsRefs(file, src, files) {
     const first = head[0];
     const tails = first.startsWith("{") ? first.slice(1, -1).split(",").map((s) => s.trim().split("::")) : [head];
     for (const segs of tails) {
-      const hit = rsModFile(root, segs.filter((s) => /^\w+$/.test(s)), files);
-      if (hit) out.push(hit);
+      const words = segs.filter((s) => /^\w+$/.test(s));
+      const hit = rsModFile(root, words, files);
+      if (hit) out.push({ to: hit, name: words[words.length - 1] });
     }
   }
   const dir = path.posix.dirname(file);
@@ -111,41 +117,96 @@ function rsRefs(file, src, files) {
   const mre = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/gm;
   while ((m = mre.exec(src))) {
     const hit = rsModFile(modDir, [m[1]], files);
-    if (hit) out.push(hit);
+    if (hit) out.push({ to: hit, name: m[1] });
   }
   return out;
 }
 
-export function buildImportMap(root, areas) {
-  const list = walk(root).sort();
-  const files = new Set(list);
-  const edges = new Set();
-  for (const f of list) {
-    const src = fs.readFileSync(path.join(root, f), "utf8");
-    const targets = f.endsWith(".rs") ? rsRefs(f, src, files) : tsImports(src).map((s) => resolveRel(f, s, files));
-    for (const t of targets) if (t && t !== f) edges.add(f + "\t" + t);
+const JS = /\.(m?js|cjs|jsx?|tsx?)$/;
+
+// Tauri's bridge: invoke("cmd") to the #[tauri::command] fn cmd, listen("ev") to whoever emits "ev". [from, to, name].
+export function tauriLinks(sources) {
+  const cmds = new Map(), emits = [], wants = [];
+  const scan = (re, src, fn) => { let m; while ((m = re.exec(src))) fn(m[1]); };
+  for (const [f, src] of sources) {
+    if (f.endsWith(".rs")) {
+      scan(/#\[tauri::command[^\]]*\]\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/g, src, (n) => cmds.set(n, f));
+      scan(/\.emit(?:_to|_filter)?\(\s*(?:[\w:&.]+\s*,\s*)?"([\w:-]+)"/g, src, (n) => emits.push([n, f]));
+      scan(/\.(?:listen|once)(?:_any)?\(\s*"([\w:-]+)"/g, src, (n) => wants.push([n, f]));
+    } else if (JS.test(f) && !/\.(test|spec)\.\w+$/.test(f)) {
+      scan(/\binvoke\s*(?:<[^(]*?>)?\(\s*["'](\w+)["']/g, src, (n) => wants.push(["cmd:" + n, f]));
+      scan(/\bemit(?:To)?\s*\(\s*(?:["'][\w-]+["']\s*,\s*)?["']([\w:-]+)["']/g, src, (n) => emits.push([n, f]));
+      scan(/\b(?:listen|once)\s*(?:<[^(]*?>)?\(\s*["']([\w:-]+)["']/g, src, (n) => wants.push([n, f]));
+    }
   }
+  const out = new Set();
+  for (const [want, f] of wants) {
+    if (want.startsWith("cmd:")) { const to = cmds.get(want.slice(4)); if (to && to !== f) out.add([f, to, want.slice(4)].join("\t")); continue; }
+    for (const [ev, to] of emits) if (ev === want && to !== f) out.add([f, to, ev].join("\t"));
+  }
+  return [...out].map((l) => l.split("\t"));
+}
+
+export function readSources(root, list = walk(root)) {
+  const out = new Map();
+  for (const f of list) try { out.set(f, fs.readFileSync(path.join(root, f), "utf8")); } catch { /* unreadable: no links */ }
+  return out;
+}
+
+// File map: `edges` [from, to] draw links; `guesses` [from, to] only behind the page's toggle; `calls` [from, to, name] name the links.
+export function buildImportMap(root, areas, sources = readSources(root)) {
+  const list = [...sources.keys()].sort();
+  const files = new Set(list);
+  const edges = new Set(), calls = new Set();
+  const link = (f, t, name) => { if (!t || t === f) return; edges.add(f + "\t" + t); if (name) calls.add([f, t, name].join("\t")); };
+  for (const f of list) {
+    const src = sources.get(f);
+    if (f.endsWith(".rs")) for (const r of rsRefs(f, src, files)) link(f, r.to, r.name);
+    else for (const i of tsImports(src)) { const t = resolveRel(f, i.spec, files); for (const n of i.names) link(f, t, n); }
+  }
+  for (const [f, t, name] of tauriLinks(sources)) link(f, t, name);
   return {
     nodes: list.map((id) => ({ id, area: areaOf(id, areas) })),
     edges: [...edges].map((e) => e.split("\t")),
+    guesses: [],
+    calls: [...calls].map((e) => e.split("\t")),
   };
 }
 
-// graphify's graph.json is node_link: nodes carry source_file, links carry source/target node ids.
-export function fromGraphify(json, root, areas) {
-  const file = new Map();
-  for (const n of json.nodes || []) if (n.source_file) file.set(n.id, norm(path.relative(root, path.resolve(root, n.source_file))));
-  const nodes = new Map();
-  const edges = new Set();
-  const add = (f) => nodes.set(f, { id: f, area: areaOf(f, areas) });
+const LINKS = new Set(["calls", "imports", "imports_from", "references", "extends", "implements", "inherits"]);
+
+// graphify's graph.json is node_link: nodes carry source_file and community, links carry source/target ids and a confidence.
+// Only EXTRACTED calls, imports and references link; a JS/TS edge also needs a real import, since graphify
+// resolves bare names like t() across files. Everything else it guessed lands in `guesses`.
+export function fromGraphify(json, root, areas, base = buildImportMap(root, areas)) {
+  const file = new Map(), label = new Map(), votes = new Map();
+  for (const n of json.nodes || []) {
+    if (!n.source_file || !EXTS.includes(path.extname(n.source_file))) continue;
+    const f = norm(path.relative(root, path.resolve(root, n.source_file)));
+    file.set(n.id, f);
+    label.set(n.id, n.label || n.id);
+    if (n.community != null) { const v = votes.get(f) || new Map(); v.set(n.community, (v.get(n.community) || 0) + 1); votes.set(f, v); }
+  }
+  const imported = new Set(base.edges.map(([a, b]) => a + "\t" + b));
+  const edges = new Set(imported), guesses = new Set(), calls = new Set(base.calls.map((c) => c.join("\t")));
   for (const l of json.links || json.edges || []) {
     const a = file.get(l.source), b = file.get(l.target);
     if (!a || !b || a === b) continue;
-    add(a); add(b);
-    edges.add(a + "\t" + b);
+    const key = a + "\t" + b;
+    const sure = (l.confidence || "EXTRACTED") === "EXTRACTED" && LINKS.has(l.relation) && (!JS.test(a) || imported.has(key));
+    const name = label.get(l.target).replace(/^\./, "").replace(/\(\)$/, "");
+    if (sure) { edges.add(key); if (!/\.\w+$/.test(name)) calls.add(key + "\t" + name); }
+    else if (!edges.has(key)) guesses.add(key);
   }
-  for (const f of file.values()) add(f);
-  return { nodes: [...nodes.values()].sort((x, y) => x.id.localeCompare(y.id)), edges: [...edges].map((e) => e.split("\t")) };
+  for (const k of edges) guesses.delete(k);
+  const ids = new Set([...file.values(), ...base.nodes.map((n) => n.id)]);
+  const community = (f) => { const v = votes.get(f); return v ? [...v].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0] : undefined; };
+  return {
+    nodes: [...ids].sort().map((id) => ({ id, area: areaOf(id, areas), community: community(id) })),
+    edges: [...edges].map((e) => e.split("\t")),
+    guesses: [...guesses].map((e) => e.split("\t")),
+    calls: [...calls].map((e) => e.split("\t")),
+  };
 }
 
 export function callersOf(map, target) {

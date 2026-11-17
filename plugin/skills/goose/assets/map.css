@@ -1,0 +1,23 @@
+/* AV-146 concept map: card fields, guessed links, the pinned panel. Appended to goose.css by bake.mjs. */
+.gnode.big { width: 180px; }
+.gnode.big .gcard { height: 110px; gap: 3px; }
+.gnode.big .gcard p { margin: 0; font-size: 11px; line-height: 14px; overflow: hidden; }
+.gnode.big .gp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+.gnode.big .gk, .gnode.big .ge, .gnode.big .gc { white-space: nowrap; text-overflow: ellipsis; color: var(--ps-muted); }
+.gnode.sel .gcard { background: var(--ps-panel-2); box-shadow: 0 0 0 2px var(--ps-accent); }
+.gedge.guess { display: none; background: repeating-linear-gradient(90deg, var(--gr-edge) 0 4px, transparent 4px 8px); }
+.go-map.show-guesses .gedge.guess { display: block; }
+.go-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ps-muted); cursor: pointer; }
+.go-offer { font-size: 12px; }
+.go-pin { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 2px solid var(--ps-edge); background: var(--go-paper); }
+.go-pin[hidden] { display: none; }
+.go-pin header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.go-pin h2 { margin: 0; font: 600 14px 'IBM Plex Mono', monospace; }
+.go-pin h3 { margin-top: 6px; }
+.go-pin .go-m { margin: 0; font: 12px/1.45 'IBM Plex Sans', system-ui, sans-serif; color: var(--ps-muted); }
+.go-pin .go-files li span { color: var(--ps-muted); }
+.go-pin .go-files { max-height: 260px; overflow-y: auto; }
+.go-unpin { padding: 0 6px; border: 0; background: none; color: var(--ps-muted); font: 600 16px 'IBM Plex Mono', monospace; cursor: pointer; }
+.go-pin button.go-chip { border: 0; background: none; font-family: inherit; cursor: pointer; }
+.go-pin button.go-chip:hover { box-shadow: inset 0 0 0 2px var(--ps-accent); }
+.go-arow .gnode.big { width: auto; cursor: pointer; }
