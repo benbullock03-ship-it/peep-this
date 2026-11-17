@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flyWants, GAP, layOut, pruneDismissed, SHADOW, STACK_GAP, type FlyBox } from "./flyout";
+import { flyPending, flyWants, GAP, layOut, pruneDismissed, SHADOW, STACK_GAP, type FlyBox } from "./flyout";
 import type { Session, State } from "./model";
 import { STRIP_MAX } from "./strip";
 
@@ -32,6 +32,20 @@ describe("flyWants", () => {
     const wants = flyWants(busy, true, new Map());
     expect(wants).toHaveLength(STRIP_MAX + 2);
     expect(wants.slice(STRIP_MAX - 1).map((w) => w.slot)).toEqual([STRIP_MAX - 1, STRIP_MAX, STRIP_MAX]);
+  });
+});
+
+describe("flyPending", () => {
+  const p = (id: string, agentId?: string) => ({ id, agentId }) as unknown as NonNullable<Session["pending"]>[number];
+
+  it("mounts every held request of a live session, subagents' included", () => {
+    const pending = [p("r1"), p("r2", "ag1")];
+    expect(flyPending(s("a", "waiting", 10, { pending }))).toEqual(pending);
+  });
+
+  it("mounts nothing for an ended session or one with nothing held", () => {
+    expect(flyPending(s("a", "waiting", 10, { alive: false, pending: [p("r1")] }))).toEqual([]);
+    expect(flyPending(s("a", "waiting", 10))).toEqual([]);
   });
 });
 

@@ -356,6 +356,12 @@ body[data-fold] > .ps-strip {
   padding-bottom: 6px;
 }
 
+/* The flyout window never takes focus, so nothing typed reaches it. */
+.ps-fly .card-reason-toggle,
+.ps-fly .card-keys {
+  display: none;
+}
+
 .ps-fly[data-side="left"] { --fly-from: translateX(16px); }
 .ps-fly[data-side="right"] { --fly-from: translateX(-16px); }
 .ps-fly[data-side="down"] { --fly-from: translateY(-16px); }

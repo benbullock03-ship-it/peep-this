@@ -19,6 +19,9 @@ export function flyWants(sessions: readonly Session[], show: boolean, dismissed:
   );
 }
 
+/** AV-144: the requests whose approval cards mount in a session's flyout, subagents' included (no child rows there). */
+export const flyPending = (s: Session) => (s.alive ? s.pending ?? [] : []);
+
 /** Forgets dismissals whose waiting spell is over. */
 export function pruneDismissed(dismissed: Dismissed, sessions: readonly Session[]) {
   for (const [id, since] of dismissed) {

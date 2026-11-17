@@ -1,7 +1,8 @@
 /** AV-42: the flyout window's page. The backend places the window beside the strip; this lays the rows out in it. */
 import "./vendor/peep.js";
+import { createCards, type Decide } from "./approvalCard";
 import { fillBubble } from "./bubble";
-import { layOut, SHADOW, type Side } from "./flyout";
+import { flyPending, layOut, SHADOW, type Side } from "./flyout";
 import { createLookStore, type Looks } from "./look";
 import { identityFor } from "./identity";
 import type { Session, Snapshot } from "./model";
@@ -24,6 +25,7 @@ type Fly = {
   label: HTMLElement;
   row: HTMLButtonElement;
   tail: HTMLElement;
+  cards: ReturnType<typeof createCards>;
   last: Partial<RowView>;
   since: number;
 };
@@ -36,7 +38,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?:
 }
 
 /** The panel's compact row (rows.ts) on its own card. */
-function createFly(id: string): Fly {
+function createFly(id: string, decide: Decide): Fly {
   const card = el("div", "ps ps-fly");
   const item = el("div", "ps-item", card);
   item.dataset.id = id;
@@ -54,10 +56,10 @@ function createFly(id: string): Fly {
   el("span", "ps-dot", chip);
   const label = el("span", "", chip);
   el("span", "ps-plank", item);
-  // AV-23's approval card mounts here while the widget is collapsed (spec §12.7).
-  el("div", "cards", item).hidden = true;
+  const host = el("div", "cards", item);
+  host.hidden = true;
   const tail = el("span", "ps-fly-tail", card);
-  return { el: card, item, peep, say, name, label, row, tail, last: {}, since: 0 };
+  return { el: card, item, peep, say, name, label, row, tail, cards: createCards(host, decide), last: {}, since: 0 };
 }
 
 function updateFly(f: Fly, v: RowView) {
@@ -109,6 +111,7 @@ async function start() {
   });
   if (!("__TAURI_INTERNALS__" in window)) return;
   const [{ invoke }, { listen, emit }] = await Promise.all([import("@tauri-apps/api/core"), import("@tauri-apps/api/event")]);
+  const decide: Decide = (requestId, decision, reason) => invoke<boolean>("decide_approval", { requestId, decision, reason });
   const host = document.querySelector<HTMLElement>("#flyouts")!;
   const flies = new Map<string, Fly>();
   let view: FlyView | null = null;
@@ -166,7 +169,7 @@ async function start() {
       const s = sessions.get(id)!;
       let f = flies.get(id);
       if (!f) {
-        f = createFly(id);
+        f = createFly(id, decide);
         flies.set(id, f);
         if (view) f.el.dataset.side = view.side;
         f.el.classList.add("entering");
@@ -177,6 +180,7 @@ async function start() {
       }
       f.since = s.stateSince;
       updateFly(f, toRowView(s, looks.identityOf, now));
+      f.cards(flyPending(s));
     }
     if (!want.length) lastRegion = "";
     schedule();
@@ -184,7 +188,7 @@ async function start() {
 
   host.addEventListener("click", async (e) => {
     const target = e.target as Element;
-    if (target.closest(".cards")) return;
+    if (target.closest(".cards") && !target.closest(".card-terminal")) return;
     const id = target.closest<HTMLElement>(".ps-item")?.dataset.id;
     const f = id ? flies.get(id) : undefined;
     if (!id || !f) return;
