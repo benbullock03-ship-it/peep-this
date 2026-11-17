@@ -13,6 +13,8 @@
 
 - Signpost (AV-129): `transcript.rs` emits `Event::TranscriptNext` for a main-thread assistant text block whose last line is `next: <value>`; `state.rs` keeps it in `Session.next` only once a Peep skill has run in that session (`peep_ran`), clears it when a new Peep skill starts, and keeps it across plain turns. `Repo.setup` says whether `.peep/setup.md` exists.
 
+- Each settled approval reaches `lib.rs` `wire_trail`, which applies `trail::effects(outcome)`: allowed or denied dismisses the away digest, released notes a release for the digest, auto-allowed does neither; then it records the trail line and emits `trail`.
+
 - Claude Code fixtures live per version in `tests/fixtures/<version>/{hooks,sessions,transcripts}`; the hand-made ones are `legacy/`, which the unit tests read. `settings/` and `tickets/` stay flat. `source/claude/mod.rs` `contract::every_version_folder_parses` runs the parsers over every version folder (`malformed*` skipped; hooks routed by `hook_event_name`, `statusline*` by name).
 - Version gate: `build.rs` bakes the `N.N.N` fixture folder names into `PEEP_FIXTURE_VERSIONS`; the source sink in `lib.rs` hands each `Upsert`'s `SessionInfo.version` to `tray::version_notice`, which adds one disabled "untested Claude Code version <major.minor>" line atop the tray menu for the first major.minor no folder covers. Rows, state and snapshot never see it.
 - `npm run capture` (`scripts/capture.mjs`) checks a new Claude Code release: it copies live session files, points `endpoint.json` at itself for 60s to record up to 3 POSTs per route while forwarding them to the widget, and writes them anonymised (`scripts/anonymise.mjs`) to the session's version folder.
@@ -43,4 +45,4 @@
 - Command hooks instead of http hooks: Claude Code reported every refused connection as a hook error while the widget was closed; the relay stays silent.
 - Considered, rejected: state.rs owning the skill list for the snapshot; the lists differ on purpose and sprite columns, verbs and tray copy are frontend data, so parity tests against plugin/skills/ guard them instead (AV-151).
 
-last touched: AV-149, 2026-11-17
+last touched: AV-150, 2026-11-17

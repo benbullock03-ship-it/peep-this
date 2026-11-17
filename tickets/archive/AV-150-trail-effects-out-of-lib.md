@@ -1,7 +1,7 @@
 ---
 id: AV-150
 title: Map approval outcomes to their effects in trail.rs
-status: done
+status: closed
 depends: []
 ---
 
