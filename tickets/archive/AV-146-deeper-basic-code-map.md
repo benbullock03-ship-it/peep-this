@@ -1,7 +1,7 @@
 ---
 id: AV-146
 title: Concept map for people and agents, from graphify or built-in
-status: done
+status: closed
 depends: []
 ---
 
