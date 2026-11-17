@@ -1,7 +1,7 @@
 ---
 id: AV-147
 title: Health report recommendation cards with explainers and fix prompts
-status: doing
+status: closed
 depends: [AV-120]
 ---
 
@@ -41,7 +41,7 @@ depends: [AV-120]
 6. pass: single-file and offline; evidence: report.test.mjs (no `http(s)` src/href, `cdn.`, `@import` or remote `url(`), Playwright network list = only `health.html`, console = only the favicon 404 from the throwaway server
 7. pass: candidates.json keeps `cards[].pattern` and every field; new fields are additive; evidence: report.test.mjs (patterns and fields kept on the ranked file), `cargo test` 439 + 17 passed (learned.rs tests included)
 8. pass: build and tests pass; evidence: `npm run build` built, `cargo check` finished, `npm test` 41 files 382 tests passed, `cargo test` 439 passed 1 ignored + 17 passed
-9. owed to the owner: the owner confirms the cards on this repo's `.peep/graph/health.html` are actionable; evidence: owner's look at the page
+9. pass: owner, 2026-11-17: "looks great I like the repo health thing"
 
 ## Decisions taken without a ruling
 
@@ -55,6 +55,6 @@ depends: [AV-120]
 - `report.test.mjs` is a Vitest file, so it runs with `npx vitest run plugin/skills/goose/scripts/` (and inside `npm test`), not `node --test`.
 - Sources with `*title*` markdown render the title in italics on the page.
 
-## Owed before done
+## Done 2026-11-17
 
-- Check 9: the owner opens `.peep/graph/health.html` (`/peep:goose health` on this repo) and confirms the recommendation cards are actionable.
+Owner confirmed the cards ("looks great"). `plugin/skills/goose/scripts/report.mjs` `strength`/`rankCandidates`/`fixPrompt`/`recommendations`, `report-client.js` cards, `references/health.md`, `plugin/references/patterns.md` whys; `report.test.mjs`; `.peep/graph/health.html` on this repo.
