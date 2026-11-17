@@ -34,6 +34,7 @@
 - The gate filters only the winning mood; clash outranks every other mood, so it is never hidden.
 - The shelf persists across restarts and prunes on both load and write. An unparsed session never reaches it (its id may be made up).
 - An unparsed session is kept on PID liveness alone, without the `procStart` check, so PID reuse is not guarded while its file is broken. Malformed hook bodies and transcript lines never drop a session; they are skipped.
+- Claude payload field reads belong in `source/claude/hooks.rs`; `risk.rs`, `rules.rs`, `trail::target_of` and `notify.rs` still branch on Claude tool names and `tool_input`, so a second agent source needs those too.
 - `end_session` fails closed: no session file, no `procStart` or an unreadable start time refuses. A session with no session file (a child `claude` that inherited `CLAUDE_CODE_CHILD_SESSION`) exists only through hooks, so it cannot be ended and its row stays live after its process dies.
 
 ## Why it's like this

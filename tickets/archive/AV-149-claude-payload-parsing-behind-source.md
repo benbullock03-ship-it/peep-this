@@ -1,7 +1,7 @@
 ---
 id: AV-149
 title: Move Claude hook and statusline parsing behind source/claude
-status: done
+status: closed
 depends: []
 ---
 
