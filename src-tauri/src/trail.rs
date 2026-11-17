@@ -52,6 +52,22 @@ pub struct Entry {
     pub agent_id: Option<String>,
 }
 
+/// What an approval outcome does beyond the trail line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Effects {
+    pub dismiss_away: bool,
+    pub note_release: bool,
+}
+
+pub fn effects(outcome: Outcome) -> Effects {
+    let (dismiss_away, note_release) = match outcome {
+        Outcome::Allowed | Outcome::Denied => (true, false),
+        Outcome::Released => (false, true),
+        Outcome::AutoAllowed => (false, false),
+    };
+    Effects { dismiss_away, note_release }
+}
+
 fn clip(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
@@ -346,6 +362,26 @@ mod tests {
             via: (outcome == Outcome::Released).then(|| "timed-out".into()),
             agent_id: None,
         }
+    }
+
+    #[test]
+    fn effects_allowed_dismisses_away() {
+        assert_eq!(effects(Outcome::Allowed), Effects { dismiss_away: true, note_release: false });
+    }
+
+    #[test]
+    fn effects_denied_dismisses_away() {
+        assert_eq!(effects(Outcome::Denied), Effects { dismiss_away: true, note_release: false });
+    }
+
+    #[test]
+    fn effects_released_notes_a_release() {
+        assert_eq!(effects(Outcome::Released), Effects { dismiss_away: false, note_release: true });
+    }
+
+    #[test]
+    fn effects_auto_allowed_does_nothing() {
+        assert_eq!(effects(Outcome::AutoAllowed), Effects { dismiss_away: false, note_release: false });
     }
 
     #[test]

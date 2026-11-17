@@ -215,14 +215,14 @@ fn wire_trail(app: &tauri::App, store: &Arc<Store>, broker: &approve::Broker, aw
     app.manage(Arc::clone(&trail));
     let (handle, weak, away) = (app.handle().clone(), Arc::downgrade(store), Arc::clone(away));
     broker.set_recorder(Box::new(move |d| {
-        match d.outcome {
-            trail::Outcome::Allowed | trail::Outcome::Denied => away.dismiss(),
-            trail::Outcome::Released => {
-                if let Some(st) = weak.upgrade() {
-                    st.note(d.session_id, away::Note::Released, d.at);
-                }
+        let fx = trail::effects(d.outcome);
+        if fx.dismiss_away {
+            away.dismiss();
+        }
+        if fx.note_release {
+            if let Some(st) = weak.upgrade() {
+                st.note(d.session_id, away::Note::Released, d.at);
             }
-            trail::Outcome::AutoAllowed => {}
         }
         let name = weak
             .upgrade()
