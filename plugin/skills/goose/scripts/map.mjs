@@ -259,12 +259,14 @@ export function openTweets(board) {
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const json = (o) => JSON.stringify(o).replace(/</g, "\\u003c");
 
-// Pattern rows of references/patterns.md: id -> { name, lesson, eli5, source }.
+// Pattern rows of references/patterns.md plus its "Why it hurts" list: id -> { name, lesson, eli5, source, why }.
 export function parsePatterns(md) {
   const out = {};
   for (const line of md.split("\n")) {
     const m = line.match(/^\|\s*`([a-z-]+)`\s*\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|/);
-    if (m) out[m[1]] = { name: m[2].trim(), lesson: m[3].trim(), eli5: m[4].trim(), source: m[5].trim() };
+    if (m) out[m[1]] = { name: m[2].trim(), lesson: m[3].trim(), eli5: m[4].trim(), source: m[5].trim(), why: "" };
+    const w = line.match(/^- `([a-z-]+)`: (.+)/);
+    if (w && out[w[1]]) out[w[1]].why = w[2].trim();
   }
   return out;
 }

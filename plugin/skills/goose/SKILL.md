@@ -12,7 +12,7 @@ Finds the goose in the ducks: a report page the owner looks at and learns from. 
 "formats" below is the pack's shared file `${CLAUDE_PLUGIN_ROOT}/references/formats.md`. Each heading names its step. **As each step starts, before its first tool call (the first one before reading the preamble), print `peep step: <name>` on a line of its own; never save them up for the end.**
 
 - `/peep:goose`: the code map. Areas as cards, who needs whom, live sessions' peeps on the areas they edit.
-- `/peep:goose health`: hot spots, biggest files, untested areas, stale tickets, and pattern cards.
+- `/peep:goose health`: hot spots, biggest files, untested areas, stale tickets, and up to 5 recommendation cards, each with a fix prompt to copy.
 - `/peep:goose <topic>`: a one-off page that answers the owner's question from the graph.
 
 ## 1. Read the repo setup (step `setup`)
@@ -30,7 +30,7 @@ Preamble `${CLAUDE_PLUGIN_ROOT}/references/preamble.md` (setup, `skills.off`, se
 Say what the report will cover, at most 4 lines, and wait for the owner's yes (a correction changes the plan first):
 
 - map: the engine, the areas, whether sessions are shown.
-- health: the four groups, the look-back (`30 days`; stale tickets use the setup's `stale.days`), the depth (pattern cards, with a fresh-read sweep).
+- health: the four groups, the look-back (`30 days`; stale tickets use the setup's `stale.days`), the depth (recommendation cards, with a fresh-read sweep).
 - topic: the question as you read it, and which areas and files you will read.
 
 On a yes, build the report per its reference. Every page is one file in `.peep/graph/` with fonts and art inlined and no network; the three pages link to each other as tabs. Generated: if `.gitignore` lacks `.peep/graph/`, say so rather than editing it.

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { areaLinks, buildImportMap, fromGraphify, layoutAreas, liveSessions, parseAreas, parsePatterns } from "./map.mjs";
+import { areaLinks, areaOf, buildImportMap, fromGraphify, layoutAreas, liveSessions, parseAreas, parsePatterns } from "./map.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TITLES = { map: "Code map", health: "Repo health", topic: "Custom topic" };
@@ -41,17 +41,47 @@ export function mapData(root, { graphify, sessionsDir, projectsDir } = {}) {
   };
 }
 
-// One pattern card per distinct pattern on the candidate cards, in card order.
-export function patternCards(cards, patterns) {
-  const seen = new Set();
-  const out = [];
-  for (const c of cards) {
-    const p = patterns[c.pattern];
-    if (!p || seen.has(c.pattern)) continue;
-    seen.add(c.pattern);
-    out.push({ lesson: p.lesson, why: c.problem, eli5: c.eli5 || p.eli5, source: p.source });
-  }
-  return out;
+const RANK = { Strong: 0, "Worth exploring": 1, Speculative: 2 };
+
+// Ruling 5 of AV-147: all three signals Strong, two Worth exploring, fewer Speculative.
+export function strength({ hot, concentrates, tests }) {
+  const n = [hot, concentrates, tests].filter(Boolean).length;
+  return n === 3 ? "Strong" : n === 2 ? "Worth exploring" : "Speculative";
+}
+
+// Badge from signals when given, strongest first (stable), at most 5; `top` follows its card or falls to the first.
+export function rankCandidates(c) {
+  const cards = (c.cards || []).map((k, i) => ({ k: k.signals ? { ...k, badge: strength(k.signals) } : k, i }));
+  cards.sort((a, b) => (RANK[a.k.badge] ?? 3) - (RANK[b.k.badge] ?? 3));
+  const kept = cards.slice(0, 5);
+  return { ...c, top: Math.max(0, kept.findIndex((x) => x.i === c.top)), cards: kept.map((x) => x.k) };
+}
+
+// The card's copy-and-paste prompt: read back first, then Question Time, never a direct edit.
+export function fixPrompt(card, commands = {}, note = "the area note") {
+  const checks = [commands.build, commands.test].filter(Boolean).join(", then ");
+  return [
+    `Goose health recommendation: ${card.name} (${card.badge}).`,
+    `Files: ${(card.files || []).join(", ")}`,
+    `Problem: ${card.problem}`,
+    `Target shape: ${card.target || card.fix}`,
+    card.dont ? `Leave alone: ${card.dont}` : null,
+    checks ? `Checks once it is built: ${checks}` : null,
+    "",
+    "Do not edit anything yet. Read those files and tell me in at most 5 lines whether the problem holds as written.",
+    "Then grill me with /peep:qt on it so we settle the interface before any code, and write tickets from the answers.",
+    `If we don't do it, add a \`Considered, rejected: <why>\` line to ${note}.`,
+  ].filter((l) => l !== null).join("\n");
+}
+
+// Page cards: each candidate with its pattern's explainer, its area note and its prompt.
+export function recommendations(c, patterns, areas = []) {
+  return (c.cards || []).map((k) => {
+    const p = patterns[k.pattern] || {};
+    const area = (k.files || []).map((f) => areaOf(f, areas)).find((a) => a !== "other");
+    return { ...k, lesson: p.lesson, patternName: p.name, patternWhy: p.why, eli5: k.eli5 || p.eli5, source: p.source,
+      prompt: fixPrompt(k, c.commands, area ? `kb/${area}.md` : undefined) };
+  });
 }
 
 // The topic page's side map: the named areas, their links among themselves, laid out as the full map is.
@@ -75,14 +105,17 @@ export function run(kind, root, { graphify, dataFile, ...rest } = {}) {
     extra = { files: m.map.nodes.length, edges: m.map.edges.length, sessions: data.sessions.length, source: graphify ? "graphify" : "imports" };
   } else {
     if (!dataFile) throw new Error(`${kind} needs --data <file>`);
-    data = { ...meta(root), foot: [], patterns: [], sessions: [], ...JSON.parse(fs.readFileSync(dataFile, "utf8")), kind };
+    data = { ...meta(root), foot: [], recs: [], sessions: [], ...JSON.parse(fs.readFileSync(dataFile, "utf8")), kind };
     if (kind === "topic" && data.slice?.ids) data.slice = sliceOf(mapData(root, { graphify, ...rest }).data, data.slice.ids);
     if (kind === "health" && data.candidates) {
-      fs.writeFileSync(path.join(outDir, "candidates.json"), JSON.stringify(data.candidates, null, 1));
+      const c = rankCandidates(data.candidates);
+      fs.writeFileSync(path.join(outDir, "candidates.json"), JSON.stringify(c, null, 1));
       const patterns = parsePatterns(fs.readFileSync(path.join(here, "..", "..", "..", "references", "patterns.md"), "utf8"));
-      data.patterns = patternCards(data.candidates.cards || [], patterns);
+      const setup = path.join(root, ".peep", "setup.md");
+      data.recs = recommendations(c, patterns, fs.existsSync(setup) ? parseAreas(fs.readFileSync(setup, "utf8")) : []);
+      data.top = data.recs.length ? { index: c.top, why: c.topWhy || data.recs[c.top].why || "" } : null;
       delete data.candidates;
-      extra = { cards: data.patterns.length };
+      extra = { cards: data.recs.length, top: data.recs[c.top]?.name };
     }
   }
   const template = fs.readFileSync(path.join(here, "..", "assets", "report.html"), "utf8");

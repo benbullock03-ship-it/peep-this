@@ -15,7 +15,19 @@ For hot spots and biggest files, `bar` is 1 to 10, the row's value against the l
 
 ## 2. Candidates
 
-Read the hot areas' most-touched files (10 at most) and each area note. A candidate passes the deletion test: removing it would concentrate complexity. Skip any on a `Considered, rejected:` line in the area note. Run one fresh-context subagent (Agent tool, general-purpose) with the repo root, the areas and this brief: "Find shallow modules, a concept spread across many files, leaks across module seams, and untested code. Report each as files plus one line; no fixes, no edits." Its findings go through the same test. Back each card's files with callers from `.peep/graph/graph.json` (run the map first). At most 5 cards, strongest first.
+Read the hot areas' most-touched files (10 at most), each area note, `CONTEXT.md` (or the repo's glossary) and `docs/adr/`. A candidate passes the deletion test: removing it would concentrate complexity. Skip any on a `Considered, rejected:` line in the area note. Run one fresh-context subagent (Agent tool, general-purpose) with the repo root, the areas and this brief: "Find shallow modules, a concept spread across many files, leaks across module seams, and untested code. Report each as files plus one line; no fixes, no edits." Its findings go through the same test. Back each card's files with callers from `.peep/graph/graph.json` (run the map first). At most 5 cards; `report.mjs` sorts them strongest first and drops the rest.
+
+Each card is a recommendation, not a finding. Words: module, interface, implementation, depth, deep, shallow, seam, adapter, leverage, locality, deletion test (never component, service, API or boundary); domain names from the glossary. No interface design yet: that is Question Time's job.
+
+- **Signals** decide the strength badge (`report.mjs` sets `badge` from them): `hot` a card file is in this run's hot spots; `concentrates` the deletion test concentrates complexity; `tests` the change gives tests a better surface. Three is `Strong`, two `Worth exploring`, one `Speculative`.
+- **Problem** one sentence on what hurts; **solution** (`fix`) plain English on what changes; **target** the shape after.
+- **Benefits** three short lines: locality (where change and bugs concentrate), leverage (what callers get) and tests (what the tests can cross afterwards).
+- **Hurts** 2 to 4 sentences on why the pattern hurts in these files, naming them. The fold adds the pattern's lesson, longer why, ELI5 and source from `patterns.md`.
+- **Before / after** from `graph.json`; `after.deep` is the index of the deepened module, drawn as one thick box.
+- **ADR**: a card contradicting an ADR only when the friction warrants reopening it; `adr` reads `contradicts ADR 0003, but worth reopening because <why>`. Otherwise drop the card.
+- **Top pick**: `top` and `topWhy`, one sentence on why it goes first.
+
+`report.mjs` writes each card's fix prompt: files, problem, target shape, the setup's build and test, a read-back before any edit, then `/peep:qt` so the interface is settled before code, and a last line asking for a `Considered, rejected: <why>` line in the card's area note if the owner declines.
 
 ## 3. Write the data file
 
@@ -30,6 +42,17 @@ Anywhere outside `.peep/graph/` that you clean up, or a scratch path:
   "candidates": <the candidates JSON, schema in ${CLAUDE_PLUGIN_ROOT}/skills/ducks/references/report.md §2> }
 ```
 
-`peep` is `success` only when every group is clear. `report.mjs` writes `.peep/graph/candidates.json` from `candidates` unchanged (the Learned list reads `cards[].pattern` from it) and turns each distinct `pattern` into a pattern card on the page from `${CLAUDE_PLUGIN_ROOT}/references/patterns.md`. A repo with no candidates still gets its findings; it shows no pattern card.
+On each card, beside the Ducks schema fields, add (all additive):
 
-Then `report.mjs health .`, open the page, and name the top pick in the read-back. To turn it into tickets, the owner runs `/peep:qt <pick>`.
+```
+"signals": { "hot": true, "concentrates": true, "tests": false },
+"hurts": "<2 to 4 sentences naming the files>",
+"benefits": { "locality": "...", "leverage": "...", "tests": "..." },
+"after": { "nodes": [...], "edges": [...], "deep": <index> }
+```
+
+and `"topWhy": "<one sentence>"` beside `top`.
+
+`peep` is `success` only when every group is clear. `report.mjs` writes `.peep/graph/candidates.json` from `candidates`, ranked and capped at 5 with every field kept (the Learned list reads `cards[].pattern` from it), and renders a recommendation card per candidate: badge, signals, before/after, files, problem, solution, benefits, the "Explain like I'm 5" fold and a fix prompt with a copy button. `Strong` and `Worth exploring` cards come first, then **Top recommendation**, then `Speculative` cards folded under "Long shots (n)". A repo with no candidates still gets its findings and no cards.
+
+Then `report.mjs health .`, open the page, and name the top pick in the read-back. To turn it into tickets, the owner copies its prompt, or runs `/peep:qt <pick>`.

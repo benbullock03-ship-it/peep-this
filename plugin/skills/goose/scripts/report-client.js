@@ -52,11 +52,45 @@
         : '<p class="go-none">No sessions are editing this repo right now. The map still shows what needs what.</p>'}</div></div>`;
   }
 
+  // Modules stacked as boxes, imports as right-angled links in their own lanes ending in a square; the deepened module is one thick box.
+  function diagram(g, label, deep) {
+    const bw = 150, x = 4;
+    let y = 4;
+    const at = (g.nodes || []).map((name, i) => { const h = i === deep ? 36 : 22, b = { y, h, name }; y += h + 10; return b; });
+    const mid = (b) => b.y + b.h / 2;
+    const boxes = at.map((b, i) => `<rect class="dg-box${i === deep ? ' dg-deep' : ''}" x="${x}" y="${b.y}" width="${bw}" height="${b.h}"/><text class="dg-t" x="${x + 8}" y="${mid(b) + 4}">${esc(b.name.length > 19 ? b.name.slice(0, 18) + '…' : b.name)}</text>`).join('');
+    const links = (g.edges || []).filter(([a, b]) => at[a] && at[b] && a !== b).map(([a, b], n) => {
+      const x1 = x + bw + (a === deep ? 3 : 1), lx = x + bw + 12 + n * 10, ya = mid(at[a]), yb = mid(at[b]) + 4;
+      return `<path class="dg-ln" d="M${x1} ${ya}H${lx}V${yb}H${x + bw + 8}"/><rect class="dg-end" x="${x + bw + 3}" y="${yb - 3}" width="6" height="6"/>`;
+    }).join('');
+    const said = (g.edges || []).map(([a, b]) => `${g.nodes[a]} needs ${g.nodes[b]}`).join('; ');
+    return `<figure class="go-dg"><figcaption>${label}</figcaption><svg viewBox="0 0 230 ${Math.max(y, 30)}" width="230" height="${Math.max(y, 30)}" role="img" aria-label="${esc(`${label}: ${(g.nodes || []).join(', ')}${said ? '. ' + said : ''}`)}">${boxes}${links}</svg></figure>`;
+  }
+
+  const SIGNALS = [['hot', 'in a 30-day hot spot'], ['concentrates', 'deletion test concentrates'], ['tests', 'tests get a better surface']];
+  const BADGE = { Strong: 'strong', 'Worth exploring': 'worth', Speculative: 'spec' };
+
+  function rec(r, i) {
+    const benefits = r.benefits ? `<dl class="go-ben">${[['locality', 'Locality'], ['leverage', 'Leverage'], ['tests', 'Tests']].filter(([k]) => r.benefits[k]).map(([k, n]) => `<dt>${n}</dt><dd>${code(r.benefits[k])}</dd>`).join('')}</dl>`
+      : `<ul class="go-wins">${(r.wins || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`;
+    return `<article class="go-rec" id="rec-${i}"><header><h3>${esc(r.name)}</h3><span class="go-badge ${BADGE[r.badge] || 'spec'}">${esc(r.badge)}</span></header>
+      ${r.signals ? `<ul class="go-sig">${SIGNALS.map(([k, t]) => `<li${r.signals[k] ? ' class="on"' : ''}><i></i>${r.signals[k] ? '' : 'not '}${t}</li>`).join('')}</ul>` : ''}
+      <div class="go-dgs">${diagram(r.before || {}, 'Before', -1)}${diagram(r.after || {}, 'After', r.after?.deep ?? -1)}</div>
+      <dl class="go-recdl"><dt>Files</dt><dd><ul class="go-files">${(r.files || []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></dd>
+        <dt>Problem</dt><dd>${code(r.problem)}</dd><dt>Solution</dt><dd>${code(r.solution || r.fix)}</dd><dt>Benefits</dt><dd>${benefits}</dd></dl>
+      ${r.adr ? `<p class="go-adr"><b>ADR</b>${code(r.adr)}</p>` : ''}
+      <details class="go-fold"><summary>Explain like I'm 5</summary><div class="go-ex">${r.hurts ? `<p>${code(r.hurts)}</p>` : ''}${r.lesson ? `<p><b>${esc(r.patternName)}.</b> ${esc(r.lesson)} ${esc(r.patternWhy || '')}</p>` : ''}<p class="go-eli5">${esc(r.eli5 || '')}</p>${r.source ? `<span class="src">Source: ${esc(r.source).replace(/\*([^*]+)\*/g, '<i>$1</i>')}</span>` : ''}</div></details>
+      <div class="go-prompt"><div class="go-ph"><span class="go-h">Fix prompt</span><button type="button" class="go-copy" data-i="${i}">Copy prompt</button><span class="go-copied" role="status" aria-live="polite"></span></div><pre>${esc(r.prompt)}</pre></div></article>`;
+  }
+
   function health() {
     const row = (f) => `<li><span class="go-path">${esc(f.path)}</span>${f.num ? `<span class="go-num">${esc(f.num)}</span>` : ''}${f.tk ? `<span class="go-tk${f.blocked ? ' blocked' : ''}">${esc(f.tk)}</span>` : ''}${f.bar ? `<span class="go-bar${f.bar >= 9 ? ' red' : f.bar >= 7 ? ' amb' : ''}"><i style="--n:${f.bar}"></i></span>` : ''}<small>${esc(f.small)}</small></li>`;
-    const src = (p) => p.href ? `<a href="${esc(p.href)}">${esc(p.source)}</a>` : esc(p.source);
+    const recs = D.recs.map((r, i) => [r, i]), main = recs.filter(([r]) => r.badge !== 'Speculative'), long = recs.filter(([r]) => r.badge === 'Speculative');
+    const top = D.top && D.recs[D.top.index];
     return `<div class="go-grid">${D.cards.map((c) => `<section class="go-card"><header><h2>${esc(c.title)}</h2><span class="go-n${c.rows.length ? '' : ' ok'}">${c.rows.length || 'clear'}</span></header>${c.rows.length ? `<ul class="go-rows">${c.rows.map(row).join('')}</ul>` : `<p class="go-clearline"><i class="go-ok"></i>${esc(c.clear)}</p>`}</section>`).join('')}</div>
-      <h2 class="go-h">Patterns</h2><div class="go-grid">${D.patterns.map((p) => `<article class="go-pat"><h3>${esc(p.lesson)}</h3><p>${esc(p.why)}</p><details><summary>Explain like I'm 5</summary><p>${esc(p.eli5)}</p></details><span class="src">Source: ${src(p)}</span></article>`).join('')}</div>`;
+      ${main.length ? `<h2 class="go-h">Recommendations</h2><div class="go-recs">${main.map(([r, i]) => rec(r, i)).join('')}</div>` : ''}
+      ${top ? `<section class="go-top"><h2 class="go-h">Top recommendation</h2><p><a href="#rec-${D.top.index}">${esc(top.name)}</a> ${code(D.top.why)}</p></section>` : ''}
+      ${long.length ? `<details class="go-fold go-long"><summary>Long shots (${long.length})</summary><div class="go-recs">${long.map(([r, i]) => rec(r, i)).join('')}</div></details>` : ''}`;
   }
 
   function topic() {
@@ -84,4 +118,17 @@
     };
     m.querySelectorAll('.gnode').forEach((n) => { n.onmouseenter = n.onfocus = () => mark(n.dataset.id); n.onmouseleave = n.onblur = () => mark(null); });
   }
+
+  // file:// pages may lack navigator.clipboard; fall back to a selected textarea.
+  const copy = (text) => navigator.clipboard?.writeText(text).then(() => true, () => false) ?? Promise.resolve(false);
+  document.querySelectorAll('.go-copy').forEach((b) => {
+    b.onclick = async () => {
+      const text = D.recs[b.dataset.i].prompt;
+      let ok = await copy(text);
+      if (!ok) { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
+      const s = b.parentElement.querySelector('.go-copied');
+      s.textContent = ok ? 'Copied' : 'Select the text below and copy it';
+      setTimeout(() => { s.textContent = ''; }, 2000);
+    };
+  });
 })();

@@ -51,8 +51,8 @@ The boards also load `../skill-pack-3/ref/pp4.css`. `.dc.html` files need the Cl
 4. Finding row: 8 px 10 px padding, 1 px `--ps-line` between rows. Line 1: path or name (wraps anywhere), value at the right in 600 with tabular figures. Line 2 (hot spots, biggest files): a 10-block bar, 6 px tall, 200 px at most, relative to the largest in the card; accent below 7 blocks, `--bar-amber` from 7, `--bar-red` from 9. Last line: the reason, 11 px muted.
 5. Stale ticket row: id and title, then a hollow 2 px chip in the ticket status colour: "doing · 12 days" (`--tk-active`) or "blocked · 9 days" (`--tk-blocked`).
 6. All clear: the card body is one line with a 10 px `--go-clear` block and what was checked ("No file is over 800 lines.").
-7. Pattern card: 2 px border on `--ps-panel-2`. The lesson (IBM Plex Sans 600 15 px), one or two sentences tying it to this repo, a fold "Explain like I'm 5" (a `<details>`, 44 px summary, a 16 px `+` / `−` box), and "Source:" with one link in `--go-link`.
-8. Each finding group gets at most one pattern card. All clear still shows one.
+7. Recommendation card (AV-147, replaces the pattern card): 2 px border on `--ps-panel-2`, striped header with the name (Plex Sans 600 15 px) and a strength badge (`Strong` filled `--go-clear`, `Worth exploring` filled `--bar-amber`, `Speculative` outlined muted). Under it the three signals as 8 px blocks, filled when met; before and after diagrams side by side (inline SVG: 2 px module boxes, right-angled links in their own lanes ending in a 6 px block, the deepened module one thick `--ps-accent` box); Files, Problem, Solution, Benefits; an amber ADR callout when the card has one; the fold "Explain like I'm 5" (a `<details>`, 44 px summary, a 16 px `+` / `−` box) with why it hurts here, the pattern, the ELI5 and its source; the fix prompt in a ruled `<pre>` with a "Copy prompt" button.
+8. Up to five cards, strongest first; then a Top recommendation box (4 px `--ps-accent` top edge) linking to its card; then `Speculative` cards folded under "Long shots (n)".
 
 ## 04 Custom topic
 

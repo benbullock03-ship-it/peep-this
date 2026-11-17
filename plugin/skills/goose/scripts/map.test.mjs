@@ -114,6 +114,7 @@ test("parsePatterns reads the six pattern rows with lesson and ELI5", () => {
   const patterns = parsePatterns(md);
   expect(Object.keys(patterns)).toHaveLength(6);
   expect(patterns["god-file"].eli5).toBeTruthy();
+  for (const p of Object.values(patterns)) expect(p.why.split(". ").length).toBeGreaterThanOrEqual(2);
 });
 
 test("peepLook matches the widget's hashed identity and honours its look overrides", () => {
