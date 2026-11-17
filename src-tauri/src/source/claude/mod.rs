@@ -1,3 +1,4 @@
+pub mod hooks;
 pub mod sessions;
 pub mod shells;
 pub mod skill;
@@ -99,7 +100,7 @@ pub fn config_dir() -> PathBuf {
 /// Contract tests: every Claude Code fixture folder (`legacy/` and each `npm run capture` version) must parse.
 #[cfg(test)]
 mod contract {
-    use crate::ingest::server::{parse_value, Route};
+    use super::hooks::{parse_hook, parse_statusline};
     use serde_json::Value;
     use std::path::{Path, PathBuf};
 
@@ -128,11 +129,12 @@ mod contract {
         out
     }
 
-    fn hook_route(stem: &str, v: &Value) -> Option<Route> {
+    fn parse_fixture(stem: &str, v: &Value) -> Option<Result<(), &'static str>> {
         if stem.starts_with("statusline") {
-            return Some(Route::Statusline);
+            return Some(parse_statusline(v).map(drop));
         }
-        v.get("hook_event_name").and_then(Value::as_str).map(|n| Route::Hook(n.to_owned()))
+        let name = v.get("hook_event_name").and_then(Value::as_str)?;
+        Some(parse_hook(name, v).map(drop))
     }
 
     #[test]
@@ -150,15 +152,14 @@ mod contract {
             for f in files(dir, "hooks", "json") {
                 let stem = f.file_stem().unwrap().to_string_lossy().into_owned();
                 let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
-                let Some(route) = hook_route(&stem, &v) else { continue };
-                parse_value(&route, &v).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+                let Some(result) = parse_fixture(&stem, &v) else { continue };
+                result.unwrap_or_else(|e| panic!("{}: {e}", f.display()));
                 parsed += 1;
             }
             for f in files(dir, "hooks", "jsonl") {
                 for line in std::fs::read_to_string(&f).unwrap().lines().filter(|l| !l.trim().is_empty()) {
                     let v: Value = serde_json::from_str(line).unwrap();
-                    let route = Route::Hook(v["hook"].as_str().unwrap().to_owned());
-                    parse_value(&route, &v["body"]).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+                    parse_hook(v["hook"].as_str().unwrap(), &v["body"]).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
                     parsed += 1;
                 }
             }

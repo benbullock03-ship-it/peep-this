@@ -5,7 +5,7 @@
 - Rust in `src-tauri/` owns all truth: session files, hook and statusline POSTs, transcripts, all run through the pure state function in `state.rs`; the frontend gets a full `sessions` snapshot.
 - Hooks are `type: "command"` entries running the relay `peepthis-statusline.exe hook <Event>`: it POSTs stdin to `/hook/<Event>` with the port and token from `endpoint.json`, prints the response (the `PermissionRequest` decision) and always exits 0.
 - Each session carries at most one mood (`mood.rs` `derive`): `startled` (clash), `cheer`, `greet`, `tweet`, `worry`, `yawn`, `sweat`, `nap`, in that priority. `store.rs` `refresh_moods` recomputes it after every change, `set_repos` and tick, then `mood::gate` drops all but `startled` while the `moods` setting is off (the default; `moods_on`/`set_moods_on`, key `moods` in the widget `settings.json`).
-- Test runs arrive as `Event::TestRun` from `ingest/server.rs`: a Bash/PowerShell command matching a non-`cd` step of the repo setup's `test` line (`tickets::setup_test`).
+- Test runs arrive as `Event::TestRun` from `source/claude/hooks.rs`, which owns all hook and statusline payload parsing (`ingest/server.rs` only authorises, routes and dispatches): a Bash/PowerShell command matching a non-`cd` step of the repo setup's `test` line (`tickets::setup_test`).
 - Worry holds 5 min or until a passing matching run; cheer 8s for other sessions in a repo when a ticket closes; greet 5s; nap after 10 min in `idle` or `success`.
 - Ended sessions go to the closed shelf (`closed.rs` `Shelf`): `store.rs` hands the session over as it was on end, `closed::entry` records its end-state flags (uncommitted, no Pack Up, attention, ticket doing), and `Snapshot.closed` carries the shelf to the frontend (`ClosedSession` in `src/model.ts`). Wired in `lib.rs` `wire_closed`.
 - A session file that fails to parse on two scans in a row is kept from its live PID with `SessionInfo.unparsed` (`sessions.rs` `scan_with`): a known session keeps its last info and state; one first seen broken is salvaged (`salvage`: `sessionId`/`cwd` from the broken text, else `unparsed-<pid>`) and starts `idle`. The next good parse clears the mark; the row shows a `?` chip.
@@ -42,4 +42,4 @@
 - Command hooks instead of http hooks: Claude Code reported every refused connection as a hook error while the widget was closed; the relay stays silent.
 - Considered, rejected: state.rs owning the skill list for the snapshot; the lists differ on purpose and sprite columns, verbs and tray copy are frontend data, so parity tests against plugin/skills/ guard them instead (AV-151).
 
-last touched: AV-151, 2026-11-17
+last touched: AV-149, 2026-11-17

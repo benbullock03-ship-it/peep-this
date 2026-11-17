@@ -115,19 +115,6 @@ pub struct Request {
     pub agent_id: Option<String>,
 }
 
-impl Request {
-    pub fn from_payload(v: &Value) -> Option<Request> {
-        let s = |p: &str| v.pointer(p).and_then(Value::as_str).map(str::to_owned);
-        Some(Request {
-            session_id: s("/session_id").filter(|x| !x.trim().is_empty())?,
-            cwd: s("/cwd").unwrap_or_default(),
-            tool: s("/tool_name").unwrap_or_default(),
-            input: v.get("tool_input").cloned().unwrap_or(Value::Null),
-            agent_id: s("/agent_id").filter(|x| !x.trim().is_empty()),
-        })
-    }
-}
-
 /// One settled request, handed to the recorder (the decision trail).
 pub struct Decision<'a> {
     pub session_id: &'a str,
@@ -572,6 +559,10 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
+    fn request_of(v: &Value) -> Request {
+        crate::source::claude::hooks::parse_hook("PermissionRequest", v).unwrap().hold.unwrap()
+    }
+
     impl Rig {
         fn session(&self) -> Session {
             self.store.snapshot().sessions.into_iter().find(|s| s.id == SID).unwrap()
@@ -579,15 +570,10 @@ mod tests {
 
         /// What the event server does: apply the hook's event, then hand the connection over.
         fn request(&self, file: &str, t: u64) -> (String, Arc<Probe>) {
-            let v = payload(file);
-            let routed = crate::ingest::server::parse(
-                &crate::ingest::server::Route::Hook("PermissionRequest".into()),
-                v.to_string().as_bytes(),
-            )
-            .unwrap();
-            self.store.apply_or_placeholder(SID, routed.cwd.as_deref(), routed.event.unwrap(), t);
+            let p = crate::source::claude::hooks::parse_hook("PermissionRequest", &payload(file)).unwrap();
+            self.store.apply_or_placeholder(SID, p.routed.cwd.as_deref(), p.routed.event.unwrap(), t);
             let probe = Arc::new(Probe::default());
-            let id = self.broker.hold(Request::from_payload(&v).unwrap(), Box::new(Fake(Arc::clone(&probe))), t).unwrap();
+            let id = self.broker.hold(p.hold.unwrap(), Box::new(Fake(Arc::clone(&probe))), t).unwrap();
             (id, probe)
         }
     }
@@ -682,7 +668,7 @@ mod tests {
         r.broker.sweep(T0 + 10);
         assert_eq!(replies(&probe), vec![Reply::Release]);
         let p2 = Arc::new(Probe::default());
-        let held = r.broker.hold(Request::from_payload(&payload("permission_request.json")).unwrap(), Box::new(Fake(Arc::clone(&p2))), T0);
+        let held = r.broker.hold(request_of(&payload("permission_request.json")), Box::new(Fake(Arc::clone(&p2))), T0);
         assert_eq!((held, replies(&p2)), (None, vec![Reply::Release]));
     }
 
@@ -845,7 +831,7 @@ mod tests {
         let v = payload("permission_request_bash.json");
         r.store.apply(SID, Event::UserPromptSubmit, T0 + 60);
         let probe = Arc::new(Probe::default());
-        assert_eq!(r.broker.hold(Request::from_payload(&v).unwrap(), Box::new(Fake(Arc::clone(&probe))), T0 + 60), None);
+        assert_eq!(r.broker.hold(request_of(&v), Box::new(Fake(Arc::clone(&probe))), T0 + 60), None);
         assert_eq!(replies(&probe), vec![Reply::Allow]);
         assert!(r.session().pending.is_empty());
         assert_eq!(log.lock().unwrap().last().cloned(), Some((Outcome::AutoAllowed, Some(rule.clone()))));
@@ -867,7 +853,7 @@ mod tests {
         let book = json!({ "version": 1, "rules": [{ "id": "r1", "cwd": shape.cwd, "tool": "Bash", "pattern": shape.pattern, "created": T0 }] });
         std::fs::write(d.0.join("rules.json"), book.to_string()).unwrap();
         let probe = Arc::new(Probe::default());
-        let held = r.broker.hold(Request::from_payload(&v).unwrap(), Box::new(Fake(Arc::clone(&probe))), T0);
+        let held = r.broker.hold(request_of(&v), Box::new(Fake(Arc::clone(&probe))), T0);
         assert!(held.is_some());
         assert!(replies(&probe).is_empty());
         assert!(log.lock().unwrap().is_empty());
@@ -903,7 +889,7 @@ mod tests {
         r.hidden.store(true, Ordering::SeqCst);
         let probe = Arc::new(Probe::default());
         let v = payload("permission_request_question.json");
-        assert_eq!(r.broker.hold(Request::from_payload(&v).unwrap(), Box::new(Fake(Arc::clone(&probe))), T0), None);
+        assert_eq!(r.broker.hold(request_of(&v), Box::new(Fake(Arc::clone(&probe))), T0), None);
         assert_eq!(replies(&probe), vec![Reply::Release]);
     }
 
