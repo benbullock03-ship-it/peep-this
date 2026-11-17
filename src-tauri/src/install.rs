@@ -473,12 +473,13 @@ impl Integrator {
     }
 }
 
-#[tauri::command]
+// async: a plain command runs on the main thread and freezes the window for the whole install.
+#[tauri::command(async)]
 pub fn install_integration(it: tauri::State<'_, Integrator>, store: tauri::State<'_, Arc<Store>>) -> Result<(), String> {
     it.install(&store)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn uninstall_integration(it: tauri::State<'_, Integrator>, store: tauri::State<'_, Arc<Store>>) -> Result<(), String> {
     it.uninstall(&store)
 }
