@@ -10,6 +10,7 @@
 - Ended sessions go to the closed shelf (`closed.rs` `Shelf`): `store.rs` hands the session over as it was on end, `closed::entry` records its end-state flags (uncommitted, no Pack Up, attention, ticket doing), and `Snapshot.closed` carries the shelf to the frontend (`ClosedSession` in `src/model.ts`). Wired in `lib.rs` `wire_closed`.
 - A session file that fails to parse on two scans in a row is kept from its live PID with `SessionInfo.unparsed` (`sessions.rs` `scan_with`): a known session keeps its last info and state; one first seen broken is salvaged (`salvage`: `sessionId`/`cwd` from the broken text, else `unparsed-<pid>`) and starts `idle`. The next good parse clears the mark; the row shows a `?` chip.
 - `end_session(session_id)` (`focus.rs`, a Tauri command only, never on the event server) re-reads `sessions/<pid>.json`, compares `procStart` with the OS start time and kills through the same process handle. `Ok(true)` killed, `Ok(false)` already gone, `Err` otherwise; the normal lifecycle then takes the row to done and fades it.
+- `focus.rs` `resolve` (what `focus_session` raises) walks the process chain, then falls back to the frontmost Windows Terminal window, because under default-terminal handoff WT is not an ancestor. `is_foreground` (approval release, toast skip) uses the chain only (`own_window`), so under handoff a session's terminal never counts as in front.
 
 - Signpost (AV-129): `transcript.rs` emits `Event::TranscriptNext` for a main-thread assistant text block whose last line is `next: <value>`; `state.rs` keeps it in `Session.next` only once a Peep skill has run in that session (`peep_ran`), clears it when a new Peep skill starts, and keeps it across plain turns. `Repo.setup` says whether `.peep/setup.md` exists.
 
@@ -46,4 +47,4 @@
 - Command hooks instead of http hooks: Claude Code reported every refused connection as a hook error while the widget was closed; the relay stays silent.
 - Considered, rejected: state.rs owning the skill list for the snapshot; the lists differ on purpose and sprite columns, verbs and tray copy are frontend data, so parity tests against plugin/skills/ guard them instead (AV-151).
 
-last touched: AV-148, 2026-11-17
+last touched: AV-152, 2026-11-17

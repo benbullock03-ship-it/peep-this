@@ -1,7 +1,7 @@
 ---
 id: AV-152
 title: Stop the Windows Terminal fallback releasing approvals at once
-status: done
+status: closed
 depends: []
 ---
 
