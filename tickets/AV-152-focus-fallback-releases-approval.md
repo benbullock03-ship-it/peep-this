@@ -1,7 +1,7 @@
 ---
 id: AV-152
 title: Stop the Windows Terminal fallback releasing approvals at once
-status: doing
+status: done
 depends: []
 ---
 
@@ -25,9 +25,9 @@ depends: []
 1. pass: under handoff, another Windows Terminal window in front, `is_foreground` is false; evidence: `focus_handoff_terminal_never_counts_as_foreground` ok
 2. pass: `resolve` (used by `focus_session`) still falls back to Windows Terminal under handoff; evidence: `focus_falls_back_to_windows_terminal_after_handoff` ok
 3. pass: a terminal in the session's own process chain still counts as foreground; evidence: `focus_foreground_only_when_the_resolved_window_is_in_front` ok
-4. owed to the owner: two Windows Terminal windows under handoff, a held request stays in the widget while the other window is focused; evidence: not run live, covered by check 1's unit test only
+4. pass: two Windows Terminal windows under handoff, a held request stays in the widget while the other window is focused; evidence: live run 2026-11-17 in `npm run tauri dev`. Session A was started by `Start-Process claude.exe` (console handed off to WT) with `--permission-mode default`; its `node -e 1` request `ap-1794924576802-6` was held at 14:09:36.8. A second WT window (session B, `wt -w new`) was foreground from 14:10:15.8. Snapshot sampled every ~3s showed `waiting pending=1` through 14:10:34.9, and the dev log says `released approval ap-1794924576802-6 (Window)`, the 60s timeout, not `Foreground`
 5. pass: full suite passes; evidence: `npm run build` ok, vitest 390 passed, cargo 446+17 passed
 
-## Owed before done
+## Done 2026-11-17
 
-- Live check 4: in `npm run tauri dev`, open two Windows Terminal windows under default-terminal handoff, trigger a permission prompt in one session, focus the other window, and confirm the card stays in the widget for about 60s.
+`own_window` in `src-tauri/src/focus.rs` backs `is_foreground` with no WT fallback; `focus_handoff_terminal_never_counts_as_foreground` proves it, and check 4's live run shows the held request timing out instead of releasing at once.
