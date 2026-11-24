@@ -4,11 +4,12 @@ import { bindHold } from "./hold";
 import { createBar, type Bar } from "./bar";
 import { createArc } from "./arc";
 import { openFacts } from "./details";
+import { DRIVE_FRAME_MS, FINISH_HOLD_MS, finishedOn, pipClasses, STEP_CHANGE_MS, type Drive } from "./drive";
 import { clashLinks, clashTags, EMOTES, type Emote } from "./emote";
 import { createHousePeep, HOUSE_SIZE_PANEL, houseShown, houseSign, START_CMD } from "./house";
 import { createKids, type KidsRender } from "./kidRows";
 import { limitWarning, type LimitWarning } from "./limits";
-import type { RateLimits, Repo, RepoTicket, RuleOffer, Session, Snapshot, Tip, TrailEntry } from "./model";
+import type { RateLimits, Repo, RepoTicket, RuleOffer, Session, Snapshot, State, Tip, TrailEntry } from "./model";
 import { MOTION_MS, motionMs, reducedMotion } from "./motion";
 import type { LookStore } from "./look";
 import { createPicker } from "./picker";
@@ -36,9 +37,9 @@ const PEEP_SIZE = "48";
 const PEEP_SIZE_OPEN = "96";
 /** `row-flash` runs three motion units; the timer also ends the static reduced-motion flash. */
 export const FLASH_MS = 3 * MOTION_MS;
-/** `floppy-eject` / `floppy-insert` in styles.css: 80ms frames (FLOPPY-SPEC §01). */
-const EJECT_MS = 400;
-const INSERT_MS = 320;
+/** `floppy-eject` / `floppy-insert` in styles.css: five 80ms frames (FLOPPY-SPEC §01, skill-pack-3 SPEC §01). */
+const EJECT_MS = 5 * DRIVE_FRAME_MS;
+const INSERT_MS = 5 * DRIVE_FRAME_MS;
 const TICK_MS = 1000;
 /** The tray's "Copied" and hint timings (FLOPPY-SPEC §08). */
 const COPIED_MS = 1200;
@@ -60,6 +61,7 @@ type Facts = {
   trail: HTMLElement;
   trailKey: string;
   clearHint: () => void;
+  out: (skill: string | undefined, lift: boolean) => void;
   shelf: (tickets: readonly RepoTicket[] | undefined) => void;
   arc: (repo: Repo | undefined) => void;
   end?: HTMLButtonElement;
@@ -90,6 +92,9 @@ type Row = {
   /** `?` chips beside the state chips, [closed, open]. */
   unknowns: HTMLElement[];
   floppy?: HTMLElement;
+  face?: Face;
+  /** Finishes a running hold or eject at once, so a new disk never meets the old one. */
+  ejecting?: () => void;
   repo?: Repo;
   /** FLOPPY-SPEC §09 buttons; under the plank, since the closed row is itself a button. */
   nudge: HTMLElement;
@@ -163,7 +168,7 @@ function createFacts(jump: Jump, withEnd: boolean, looks?: LookStore): Facts {
     end.textContent = END_LABEL;
     end.title = "Hold for 1 second to end this session's process";
   }
-  return { el: box, since, model, kind, branch, tool, ctx, ctxValue, cwd, trail, trailKey: "-", clearHint: tray.clear, shelf: shelf.render, arc: arc.render, end, pick: picker?.fill };
+  return { el: box, since, model, kind, branch, tool, ctx, ctxValue, cwd, trail, trailKey: "-", clearHint: tray.clear, out: tray.out, shelf: shelf.render, arc: arc.render, end, pick: picker?.fill };
 }
 
 function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, withEnd = false, looks?: LookStore): Row {
@@ -309,7 +314,8 @@ function updateRow(r: Row, v: RowView) {
     r.nudgeLater.hidden = v.nudge !== "first";
     r.tipOk.hidden = !v.tip;
   }
-  if (l.floppy !== v.floppy) seat(r, v.floppy);
+  if (l.floppy !== v.floppy) seat(r, v, l);
+  else if (r.face && v.drive && (l.state !== v.state || driveKey(l.drive) !== driveKey(v.drive))) paintDrive(r, v.drive, v.state, l.drive);
   if (l.shellNote !== v.shellNote) {
     r.fail.hidden = !v.shellNote;
     r.fail.title = v.shellNote;
@@ -329,23 +335,87 @@ function updateRow(r: Row, v: RowView) {
   r.last = v;
 }
 
-/** FLOPPY-SPEC §01: the disk sits in the plank slot while a skill runs, and plays the eject frames when it clears. */
-function seat(r: Row, col: number | null) {
+type Face = { el: HTMLElement; led: HTMLElement; pips: HTMLElement; step: HTMLElement };
+
+const driveKey = (d: Drive | null | undefined) => (d ? `${d.pips}|${d.at}|${d.name}|${d.aria}` : "");
+
+/** skill-pack-3 SPEC §02 to §05: lamp, pips and (open row only, by CSS) the step label. */
+function paintFace(face: Face, d: Drive, state: State, prev: Drive | null | undefined, finished = false) {
+  face.led.className = `dv-led ${state === "working" && !finished ? "blink" : "on"}`;
+  const cls = pipClasses(d, finished);
+  if (face.pips.children.length !== cls.length) face.pips.replaceChildren(...cls.map(() => document.createElement("i")));
+  cls.forEach((c, i) => (face.pips.children[i].className = c));
+  if (!finished && prev && prev.pips === d.pips && d.at > prev.at) {
+    const now = face.pips.children[d.at];
+    now.classList.add("is-new");
+    setTimeout(() => now.classList.remove("is-new"), STEP_CHANGE_MS);
+  }
+  face.step.replaceChildren();
+  face.step.classList.toggle("fin", finished);
+  if (!d.pips) return;
+  el("b", "", face.step).textContent = finished ? `${d.pips}/${d.pips}` : d.count;
+  face.step.append(finished ? "done" : d.name);
+}
+
+function paintDrive(r: Row, d: Drive, state: State, prev?: Drive | null) {
+  paintFace(r.face!, d, state, prev);
+  r.plank.setAttribute("role", "img");
+  r.plank.setAttribute("aria-label", d.aria);
+}
+
+/** FLOPPY-SPEC §01 and skill-pack-3 SPEC: insert, the drive face while a skill runs, the finished hold, then eject. */
+function seat(r: Row, v: RowView, l: Partial<RowView>) {
   const f = r.floppy;
-  if (col === null) {
+  if (v.floppy === null) {
     if (!f) return;
-    r.floppy = undefined;
-    f.classList.add("is-out");
-    setTimeout(() => f.remove(), reducedMotion() ? 0 : EJECT_MS);
+    const face = r.face;
+    r.floppy = r.face = undefined;
+    r.plank.removeAttribute("role");
+    r.plank.removeAttribute("aria-label");
+    let done = false;
+    const gone = () => {
+      if (done) return;
+      done = true;
+      f.remove();
+      face?.el.remove();
+      face?.step.remove();
+      r.facts.out(undefined, false);
+      if (r.ejecting === gone) r.ejecting = undefined;
+    };
+    const out = () => {
+      if (done) return;
+      if (reducedMotion()) return gone();
+      f.classList.add("is-out");
+      if (face) {
+        face.led.className = "dv-led";
+        face.step.remove();
+        // The pips clear on the eject's pop frame.
+        setTimeout(() => !done && face.pips.replaceChildren(), 2 * DRIVE_FRAME_MS);
+      }
+      setTimeout(gone, EJECT_MS);
+    };
+    r.ejecting = gone;
+    if (face && l.drive && finishedOn(l.drive, v.state)) {
+      paintFace(face, l.drive, v.state, null, true);
+      setTimeout(out, FINISH_HOLD_MS);
+    } else out();
     return;
   }
+  r.ejecting?.();
   if (!f) {
     const e = (r.floppy = el("span", "ps-floppy is-in", r.plank));
     e.setAttribute("aria-hidden", "true");
+    const fe = el("span", "dv-face is-in", r.plank);
+    fe.setAttribute("aria-hidden", "true");
+    const step = el("span", "dv-step is-in", r.plank);
+    step.setAttribute("aria-hidden", "true");
+    r.face = { el: fe, led: el("span", "dv-led", fe), pips: el("span", "dv-pips", fe), step };
     // Re-sorting moves the row, which would replay the insert frames.
-    setTimeout(() => e.classList.remove("is-in"), INSERT_MS);
+    setTimeout(() => [e, fe, step].forEach((x) => x.classList.remove("is-in")), INSERT_MS);
   }
-  r.floppy!.style.setProperty("--col", String(col));
+  r.facts.out(r.session.skill, !f && !reducedMotion());
+  r.floppy!.style.setProperty("--col", String(v.floppy));
+  if (v.drive) paintDrive(r, v.drive, v.state, f ? l.drive : null);
 }
 
 function setText(e: HTMLElement, text: string) {

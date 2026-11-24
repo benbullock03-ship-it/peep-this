@@ -1,4 +1,5 @@
 import { BLANK_COL, bubbleFor, bubbleLine, FLOPPIES, signFor, type Bubble } from "./bubble";
+import { driveFor, type Drive } from "./drive";
 import { clashText, emoteFor, nudgeFor, nudgeText, type ClashTag, type Emote, type Nudge } from "./emote";
 import { identityFor, type Identity } from "./identity";
 import type { LimitWarning } from "./limits";
@@ -15,6 +16,8 @@ export type RowView = {
   bubble: Bubble;
   /** Sprite-sheet column of the inserted floppy; null when no Peep skill runs. */
   floppy: number | null;
+  /** The seated floppy's drive face; null with no floppy. */
+  drive: Drive | null;
   state: State;
   label: string;
   attention: boolean;
@@ -87,6 +90,7 @@ export function toRowView(
     say: bubbleLine(bubble),
     bubble,
     floppy: s.alive && s.skill ? (FLOPPIES[s.skill]?.col ?? BLANK_COL) : null,
+    drive: s.alive ? driveFor(s) : null,
     state,
     label: STATE_LABEL[state],
     attention,

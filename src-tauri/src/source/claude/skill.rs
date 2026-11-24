@@ -19,6 +19,36 @@ pub fn peep_call(hook: &str, v: &Value) -> Option<(String, String)> {
     (!skill.is_empty()).then(|| (skill.to_string(), args.trim().to_string()))
 }
 
+/// Most steps the drive face has pips for (skill-pack-3 SPEC §04).
+const STEPS_MAX: usize = 6;
+
+/// The `steps: [a, b]` list of a SKILL.md frontmatter (AV-124); empty when absent, malformed or longer than the face holds.
+pub fn steps_in(md: &str) -> Vec<String> {
+    let mut lines = md.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return Vec::new();
+    }
+    let Some(list) = lines
+        .take_while(|l| l.trim() != "---")
+        .find_map(|l| l.strip_prefix("steps:"))
+        .and_then(|v| v.trim().strip_prefix('[')?.strip_suffix(']'))
+    else {
+        return Vec::new();
+    };
+    let steps: Vec<String> =
+        list.split(',').map(|s| s.trim().trim_matches(['"', '\'']).to_string()).filter(|s| !s.is_empty()).collect();
+    if steps.len() > STEPS_MAX { Vec::new() } else { steps }
+}
+
+/// Steps of a Peep skill from the plugin the widget installs (install.rs `Paths::plugin_dir`); empty when unreadable.
+pub fn steps(skill: &str) -> Vec<String> {
+    if !skill.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+        return Vec::new();
+    }
+    let md = crate::install::Paths::for_this_machine().plugin_dir.join("skills").join(skill).join("SKILL.md");
+    std::fs::read_to_string(md).map(|t| steps_in(&t)).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,5 +75,18 @@ mod tests {
         v["tool_input"]["skill"] = json!("peep:shoot");
         assert_eq!(peep_call("PreToolUse", &v), Some(("shoot".into(), "probe".into())));
         assert_eq!(peep_call("PostToolUse", &fixture("post_tool_use_skill.json")), None);
+    }
+
+    #[test]
+    fn steps_come_from_frontmatter_and_bad_lists_give_none() {
+        let md = "---\nname: shoot\nsteps: [setup, questions, \"shots\"]\n---\n\nsteps: [not, this]\n";
+        assert_eq!(steps_in(md), ["setup", "questions", "shots"]);
+        assert!(steps_in("---\nname: x\n---\nsteps: [a, b]\n").is_empty(), "outside the frontmatter");
+        assert!(steps_in("steps: [a, b]\n").is_empty(), "no frontmatter");
+        assert!(steps_in("---\nsteps: a, b\n---\n").is_empty(), "not a list");
+        assert!(steps_in("---\nsteps: [a, b, c, d, e, f, g]\n---\n").is_empty(), "more than the face holds");
+        assert_eq!(steps("ducks"), ["setup", "note", "gather", "ask", "read-back", "act"]);
+        assert!(steps("no-such-skill").is_empty());
+        assert!(steps("../ducks").is_empty());
     }
 }

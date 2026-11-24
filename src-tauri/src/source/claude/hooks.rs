@@ -44,7 +44,7 @@ pub fn parse_hook(name: &str, v: &Value) -> Result<Parsed, &'static str> {
         let e = scope_to_agent(e, v);
         let e = match skill::peep_call(name, v) {
             Some((skill, args)) => {
-                Event::Skill { ticket: tickets::link(&args, cwd.as_deref()), skill, event: Box::new(e) }
+                Event::Skill { ticket: tickets::link(&args, cwd.as_deref()), steps: skill::steps(&skill), skill, event: Box::new(e) }
             }
             None => e,
         };
@@ -542,6 +542,7 @@ mod tests {
         let want = Event::Skill {
             skill: "ticket".into(),
             ticket: Some(crate::state::TicketLink { id: "AV-64".into(), title: None }),
+            steps: skill::steps("ticket"),
             event: Box::new(Event::UserPromptSubmit),
         };
         assert_eq!(r.event, Some(want));

@@ -56,6 +56,16 @@ pub enum Item {
     Compacted,
     /// An assistant text block whose last line is `next: <value>` (formats.md §8).
     Next(String),
+    /// A `peep step: <name>` line in an assistant text block (AV-124).
+    Step(String),
+}
+
+/// Names from every line matching `^peep step: ([a-z-]+)$`, in order.
+fn step_lines(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.lines().filter_map(|l| {
+        let name = l.trim().strip_prefix("peep step: ")?;
+        (!name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')).then(|| name.to_string())
+    })
 }
 
 /// The value of a block's last non-empty line when it matches `^next: (.+)$`.
@@ -93,8 +103,9 @@ pub fn parse_line(line: &str, cwd: &str) -> Result<Vec<Item>, String> {
                 let target = b.get("input").and_then(|i| tool_target(i, cwd));
                 items.push(Item::ToolUse { id: str_of(b, "id"), name, target });
             }
-            for b in blocks.iter().filter(|b| block_type(b) == "text") {
-                if let Some(next) = b.get("text").and_then(Value::as_str).and_then(next_line) {
+            for text in blocks.iter().filter(|b| block_type(b) == "text").filter_map(|b| b.get("text").and_then(Value::as_str)) {
+                items.extend(step_lines(text).map(Item::Step));
+                if let Some(next) = next_line(text) {
                     items.push(Item::Next(next));
                 }
             }
@@ -297,7 +308,7 @@ pub fn translate(items: Vec<Item>, first: bool, last_model: &mut Option<String>)
                 Item::ToolResult { id } => pending.retain(|(p, _, _)| *p != id),
                 Item::ApiError { .. } => pending.clear(),
                 Item::Title { title, user } => titles[user as usize] = Some(title),
-                Item::Compacted | Item::Next(_) => {}
+                Item::Compacted | Item::Next(_) | Item::Step(_) => {}
             }
         }
         if let Some(m) = model {
@@ -322,6 +333,7 @@ pub fn translate(items: Vec<Item>, first: bool, last_model: &mut Option<String>)
             Item::Title { title, user } => out.push(Event::TranscriptTitle { title, user }),
             Item::Compacted => out.push(Event::TranscriptCompacted),
             Item::Next(line) => out.push(Event::TranscriptNext { line }),
+            Item::Step(name) => out.push(Event::TranscriptStep { name }),
         }
     }
     out
@@ -615,6 +627,17 @@ mod tests {
         assert_eq!(parse_line(&line("manual"), "C:/w").unwrap(), vec![]);
         assert_eq!(translate(vec![Item::Compacted], true, &mut None), vec![], "a first scan replays history");
         assert_eq!(translate(vec![Item::Compacted], false, &mut None), vec![Event::TranscriptCompacted]);
+    }
+
+    #[test]
+    fn transcript_step_lines_from_main_text_blocks() {
+        let (items, _) = parse_all(&fixture("next_line.jsonl"));
+        let steps: Vec<&Item> = items.iter().filter(|i| matches!(i, Item::Step(_))).collect();
+        assert_eq!(steps, [&Item::Step("gather".into())]);
+        let names: Vec<String> = step_lines("peep step: setup\n  peep step: read-back \npeep step: Bad\nsay peep step: x\npeep step: ").collect();
+        assert_eq!(names, ["setup", "read-back"]);
+        assert_eq!(translate(vec![Item::Step("act".into())], false, &mut None), vec![Event::TranscriptStep { name: "act".into() }]);
+        assert_eq!(translate(vec![Item::Step("act".into())], true, &mut None), vec![], "a first scan replays history");
     }
 
     #[test]

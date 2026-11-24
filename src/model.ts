@@ -28,6 +28,10 @@ export type Session = {
   shells?: Shell[];
   /** Running Peep skill without the `peep:` namespace, e.g. "ticket"; cleared on Stop. */
   skill?: string;
+  /** The running skill's `steps:` frontmatter; absent when it declares none. */
+  steps?: string[];
+  /** Index into `steps` of the current step. */
+  step?: number;
   /** Linked ticket; `title` is absent when the ticket file was not found. */
   ticket?: { id: string; title?: string };
   /** Value of the last `next:` line since the latest Peep skill started (formats.md §8). */

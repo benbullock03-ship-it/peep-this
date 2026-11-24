@@ -145,10 +145,11 @@ function shellsFor(i: number, now: number): Shell[] | undefined {
 }
 
 // AV-66: linked tickets and running Peep skills; the skill ejects when the turn ends, as on Stop.
-const LINKS: Record<number, Pick<Session, "skill" | "ticket">> = {
-  0: { skill: "qt" },
-  3: { skill: "shoot", ticket: { id: "AV-34", title: "chip contrast on the light theme" } },
-  4: { skill: "ticket", ticket: { id: "AV-66" } },
+// AV-128: each seats mid-steps; a demo step that keeps the skill running moves it on one step.
+const LINKS: Record<number, Pick<Session, "skill" | "ticket" | "steps" | "step">> = {
+  0: { skill: "qt", steps: ["setup", "look", "rounds", "glossary", "read-back", "draft"], step: 2 },
+  3: { skill: "shoot", ticket: { id: "AV-34", title: "chip contrast on the light theme" }, steps: ["setup", "questions", "shots", "review", "cleanup", "report"], step: 2 },
+  4: { skill: "ticket", ticket: { id: "AV-66" }, steps: ["read", "start", "build", "check", "finish", "report"], step: 3 },
 };
 
 // AV-68 shelves: normal (one of each status), long (17, scrolls) and empty; triage-03 and scrape-06 have no repo.
@@ -248,7 +249,12 @@ function moodySessions(now: number): Session[] {
   }));
 }
 
-const skillIn = (i: number, state: State) => (state === "success" || state === "idle" ? undefined : LINKS[i]?.skill);
+function skillIn(i: number, state: State, prev?: Session): Pick<Session, "skill" | "steps" | "step"> {
+  const link = LINKS[i];
+  if (!link || state === "success" || state === "idle") return { skill: undefined, steps: undefined, step: undefined };
+  const step = prev?.skill && prev.step !== undefined ? Math.min(prev.step + 1, link.steps!.length - 1) : link.step;
+  return { skill: link.skill, steps: link.steps, step };
+}
 
 function arm(p: Omit<PendingApproval, "receivedAt" | "releaseAt">, now: number): PendingApproval {
   return { ...p, receivedAt: now, releaseAt: now + HOLD_MS };
@@ -293,7 +299,7 @@ export function demoSnapshot(now: number): Snapshot {
       contextPct: [74, 35, 93, 12, 47, undefined][i],
       alive: true,
       ticket: LINKS[i]?.ticket,
-      skill: skillIn(i, a.state),
+      ...skillIn(i, a.state),
       mood: ATTENTION_MOOD[i],
     }, i, now)).concat(moodySessions(now), signSessions(now)),
   };
@@ -426,7 +432,7 @@ export function demoStep(snap: Snapshot, now: number, rand: () => number = Math.
   let next: State;
   do next = FLOW[Math.floor(rand() * FLOW.length)];
   while (next === sessions[i].state);
-  sessions[i] = { ...sessions[i], state: next, stateSince: now, task: taskFor(i, next), skill: skillIn(i, next) };
+  sessions[i] = { ...sessions[i], state: next, stateSince: now, task: taskFor(i, next), ...skillIn(i, next, sessions[i]) };
   const rateLimits = snap.rateLimits && { ...snap.rateLimits, at: now };
   return { ...snap, sessions, rateLimits };
 }

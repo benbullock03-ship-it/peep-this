@@ -47,6 +47,13 @@
   --diff-del-bg: rgba(255, 93, 93, 0.12);
   --diff-del-text: #ffc2c2;
   --shadow-lift: 2px 4px 0 rgba(0, 0, 0, 0.45);
+  /* design/skill-pack-3/tokens.css */
+  --dl-off: #4a4458;
+  --dl-on: #7dffa6;
+  --sp-todo: #4a4458;
+  --sp-done: var(--ps-text);
+  --sp-now: var(--ps-accent);
+  --dv-face: var(--ps-panel);
   /* Every transition steps (spec §12.3); motion.ts mirrors these. The strip/panel switch has its own timing in fold.ts. */
   --motion-ms: 160ms;
   --motion-steps: steps(5, end);
@@ -92,6 +99,9 @@
   --diff-del-bg: rgba(194, 47, 47, 0.1);
   --diff-del-text: #8e1f1f;
   --shadow-lift: 2px 4px 0 rgba(60, 40, 10, 0.28);
+  --dl-off: #c9bfae;
+  --dl-on: #1f7a3d;
+  --sp-todo: #c9bfae;
 }
 
 .st-idle { --st: var(--st-idle); }
@@ -1120,6 +1130,7 @@ body[data-fold] > .ps-strip {
   image-rendering: pixelated;
   clip-path: inset(0 0 calc(5 * var(--px)) 0);
   pointer-events: none;
+  z-index: 1;
 }
 
 :root[data-theme="light"] .ps-floppy {
@@ -1153,7 +1164,7 @@ body[data-fold] > .ps-strip {
 }
 
 .ps-floppy.is-in {
-  animation: floppy-insert 320ms steps(1, end);
+  animation: floppy-insert 400ms steps(1, end);
 }
 
 .ps-floppy.is-out {
@@ -1190,24 +1201,161 @@ body[data-fold] > .ps-strip {
   }
 }
 
+/* skill-pack-3 SPEC §01: lift (in the tray cell, so the plank disk is hidden), hop, pop, press, seated. */
 @keyframes floppy-insert {
   0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
     transform: translate(calc(4 * var(--px)), calc(-18 * var(--px)));
     clip-path: inset(0);
   }
-  25% {
+  40% {
     transform: translateY(calc(-7 * var(--px)));
     clip-path: inset(0);
   }
-  50% {
+  60% {
     transform: translateY(calc(3 * var(--px)));
     clip-path: inset(0 0 calc(8 * var(--px)) 0);
   }
-  75%,
+  80%,
   100% {
     transform: none;
     clip-path: inset(0 0 calc(5 * var(--px)) 0);
   }
+}
+
+/* skill-pack-3 SPEC §02 to §04: the drive face cut into the plank. --px scales widths only; the plank stays 6px tall. */
+.dv-face {
+  --px: 1px;
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: calc(26 * var(--px));
+  height: 4px;
+  background: var(--dv-face);
+}
+
+.ps-item.is-open .dv-face {
+  --px: 2px;
+}
+
+/* The face and label appear on the insert's seated frame. */
+.dv-face.is-in,
+.dv-step.is-in {
+  animation: drive-in 400ms steps(1, end);
+}
+
+@keyframes drive-in {
+  0% {
+    visibility: hidden;
+  }
+  80% {
+    visibility: visible;
+  }
+}
+
+.dv-led {
+  position: absolute;
+  left: calc(2 * var(--px));
+  top: 1px;
+  width: calc(2 * var(--px));
+  height: 2px;
+  background: var(--dl-off);
+}
+
+.dv-led.on,
+.dv-led.blink {
+  background: var(--dl-on);
+}
+
+/* On, on, off: 160ms steps of a 480ms loop. */
+.dv-led.blink {
+  animation: drive-blink 480ms steps(1, end) infinite;
+}
+
+@keyframes drive-blink {
+  0% {
+    background: var(--dl-on);
+  }
+  66.6% {
+    background: var(--dl-off);
+  }
+}
+
+.dv-pips {
+  position: absolute;
+  right: var(--px);
+  bottom: 1px;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--px);
+}
+
+.dv-pips i {
+  display: block;
+  width: calc(2 * var(--px));
+  height: 2px;
+  background: var(--sp-todo);
+}
+
+.dv-pips i.done {
+  background: var(--sp-done);
+}
+
+.dv-pips i.now {
+  height: 3px;
+  background: var(--sp-now);
+}
+
+/* Step change: 4 frames of 40ms; lights at 2px, overshoots to 4px, rests at 3px. */
+.dv-pips i.now.is-new {
+  animation: drive-step 160ms steps(1, end);
+}
+
+@keyframes drive-step {
+  0% {
+    height: 2px;
+    background: var(--sp-todo);
+  }
+  25% {
+    height: 2px;
+    background: var(--sp-now);
+  }
+  50% {
+    height: 4px;
+  }
+  75%,
+  100% {
+    height: 3px;
+  }
+}
+
+/* SPEC §04.6: open row only, in the tray's top padding. */
+.dv-step {
+  position: absolute;
+  top: 9px;
+  right: 1px;
+  font: 500 10px/12px var(--mono);
+  color: var(--ps-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ps-item:not(.is-open) .dv-step {
+  display: none;
+}
+
+.dv-step b {
+  margin-right: 6px;
+  font-weight: 600;
+  color: var(--ps-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dv-step.fin b {
+  color: var(--dl-on);
 }
 
 @keyframes floppy-dust {
@@ -1632,6 +1780,35 @@ body[data-fold] > .ps-strip {
 .tray-pack:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-lift);
+}
+
+/* skill-pack-3 SPEC §01.7: the seated disk's cell is the dotted empty slot (drive sheet cell 5); frame 1 lifts the disk first. */
+.tray-disk.is-out {
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.tray-disk.is-out:not(.is-lifting) > .fl {
+  visibility: hidden;
+}
+
+.tray-disk.is-lifting > .fl {
+  transform: translateY(-2px);
+  filter: drop-shadow(var(--shadow-lift));
+}
+
+.tray-disk.is-out:not(.is-lifting)::before {
+  content: "";
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  background: url("./assets/drive/drive-dark.png") no-repeat -160px 0 / 192px 32px;
+  image-rendering: pixelated;
+}
+
+:root[data-theme="light"] .tray-disk.is-out::before {
+  background-image: url("./assets/drive/drive-light.png");
 }
 
 .tray-disk:focus-visible,
@@ -2546,7 +2723,11 @@ body[data-fold] > .ps-strip {
   .ps-item.closing > .ps-row,
   .ps-floppy.is-in,
   .ps-floppy.is-out,
-  .ps-floppy.is-out::after {
+  .ps-floppy.is-out::after,
+  .dv-face.is-in,
+  .dv-step.is-in,
+  .dv-led.blink,
+  .dv-pips i.now.is-new {
     animation: none;
   }
   .ps-item.flash {

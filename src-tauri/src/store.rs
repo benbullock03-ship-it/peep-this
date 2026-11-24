@@ -684,7 +684,7 @@ mod tests {
         let store = Store::new(Box::new(|_| {}));
         store.ingest(upsert("a", None), 1_000);
         store.apply("a", Event::SubagentStart { agent_id: "x".into(), agent_type: "Explore".into() }, 2_000);
-        let skill = Event::Skill { skill: "ducks".into(), ticket: None, event: Box::new(Event::UserPromptSubmit) };
+        let skill = Event::Skill { skill: "ducks".into(), ticket: None, steps: vec![], event: Box::new(Event::UserPromptSubmit) };
         store.apply("a", skill, 3_000);
         let l = store.learned_with(|_| vec!["god-file".into()]);
         assert_eq!(l.tips, ["helper".to_string()].into_iter().collect());
@@ -699,6 +699,7 @@ mod tests {
         let skill = |name: &str, ticket: Option<&str>| Event::Skill {
             skill: name.into(),
             ticket: ticket.map(|id| crate::state::TicketLink { id: id.into(), title: None }),
+            steps: vec![],
             event: Box::new(Event::UserPromptSubmit),
         };
         store.ingest(upsert("a", None), 1_000);

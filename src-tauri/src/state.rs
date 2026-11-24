@@ -76,6 +76,12 @@ pub struct Session {
     /// Peep skill running this turn, without the `peep:` namespace; cleared on `Stop`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill: Option<String>,
+    /// The running skill's `steps:` frontmatter; empty when it declares none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+    /// Index into `steps` of the current step, from the `peep step:` transcript line (AV-124); 0 until the first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<usize>,
     /// Kept across turns until the next `/peep:` prompt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ticket: Option<TicketLink>,
@@ -284,8 +290,10 @@ pub enum Event {
     TranscriptCompacted,
     /// A hook event that also carries a background shell update; `event` is applied as usual afterwards.
     Shell { update: ShellEvent, event: Box<Event> },
-    /// A `/peep:<skill>` prompt or `Skill` tool call; `event` is applied as usual first.
-    Skill { skill: String, ticket: Option<TicketLink>, event: Box<Event> },
+    /// A `/peep:<skill>` prompt or `Skill` tool call; `event` is applied as usual first. `steps` is the skill's frontmatter list.
+    Skill { skill: String, ticket: Option<TicketLink>, steps: Vec<String>, event: Box<Event> },
+    /// The name in a `peep step: <name>` line of an assistant text block.
+    TranscriptStep { name: String },
     /// A finished Bash/PowerShell call that ran the repo setup's test command; `event` is applied as usual afterwards.
     TestRun { passed: bool, event: Box<Event> },
     /// A successful Edit/Write/MultiEdit/NotebookEdit with the file's absolute path; `event` is applied as usual afterwards.
@@ -329,6 +337,8 @@ impl Session {
             shells: Vec::new(),
             pending: Vec::new(),
             skill: None,
+            steps: Vec::new(),
+            step: None,
             ticket: None,
             next: None,
             peep_ran: false,
@@ -371,6 +381,12 @@ impl Session {
 
     pub fn refresh_title(&mut self) {
         self.title = self.file_title.clone().or_else(|| self.custom_title.clone()).or_else(|| self.ai_title.clone());
+    }
+
+    fn eject(&mut self) {
+        self.skill = None;
+        self.steps.clear();
+        self.step = None;
     }
 
     /// The agent with this id, created if unknown; a new one takes the oldest pending `Agent` description.
@@ -745,7 +761,7 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
         s.edits.push((path, now));
         return apply(s, *event, now);
     }
-    if let Event::Skill { skill, ticket, event } = event {
+    if let Event::Skill { skill, ticket, steps, event } = event {
         // A prompt replaces the ticket link; a Skill tool call mid-turn only adds one.
         let from_prompt = *event == Event::UserPromptSubmit;
         let mut s = apply(s, *event, now);
@@ -755,6 +771,8 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
             }
             if s.skill.as_deref() != Some(skill.as_str()) {
                 s.next = None;
+                s.step = (!steps.is_empty()).then_some(0);
+                s.steps = steps;
             }
             s.peep_ran = true;
             s.skill = Some(skill);
@@ -839,6 +857,12 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
             }
             return s;
         }
+        Event::TranscriptStep { name } => {
+            if let Some(i) = s.steps.iter().position(|n| *n == name).filter(|_| s.skill.is_some()) {
+                s.step = Some(i);
+            }
+            return s;
+        }
         Event::ShellProbe { id, obs } => {
             s.probe_shell(&id, obs, now);
             return s;
@@ -849,7 +873,7 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
             s.enter(st, task.into(), now);
             s.alive = false;
             s.ended_at = Some(now);
-            s.skill = None;
+            s.eject();
             s.ticket = None;
             for a in s.agents.iter_mut().filter(|a| a.ended_at.is_none()) {
                 a.enter(State::Idle, "Idle".into(), now);
@@ -908,7 +932,7 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
     match event {
         Event::SessionStart => s.enter(State::Idle, "Idle".into(), now),
         Event::UserPromptSubmit => {
-            s.skill = None;
+            s.eject();
             s.tip = None;
             s.fails.clear();
             s.cold_raised = false;
@@ -946,7 +970,7 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
             // Background agents outlive the turn, so `agents` is left alone.
             s.subagents = 0;
             s.pending_agents.clear();
-            s.skill = None;
+            s.eject();
             s.enter(State::Success, "Done".into(), now);
         }
         Event::StopFailure { summary } | Event::TranscriptApiError { summary } => {
@@ -1031,6 +1055,7 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
         | Event::TranscriptModel { .. }
         | Event::TranscriptTitle { .. }
         | Event::TranscriptNext { .. }
+        | Event::TranscriptStep { .. }
         | Event::Shell { .. }
         | Event::Skill { .. }
         | Event::TestRun { .. }
@@ -1972,7 +1997,45 @@ mod tests {
     }
 
     fn skill(name: &str, t: Option<TicketLink>, e: Event) -> Event {
-        Event::Skill { skill: name.into(), ticket: t, event: Box::new(e) }
+        Event::Skill { skill: name.into(), ticket: t, steps: vec![], event: Box::new(e) }
+    }
+
+    fn with_steps(e: Event, steps: &[&str]) -> Event {
+        let Event::Skill { skill, ticket, event, .. } = e else { panic!() };
+        Event::Skill { skill, ticket, steps: steps.iter().map(|s| s.to_string()).collect(), event }
+    }
+
+    #[test]
+    fn step_tracking_starts_at_the_first_step_advances_and_clears_on_skill_end() {
+        let step = |n: &str| Event::TranscriptStep { name: n.into() };
+        let ducks = || with_steps(skill("ducks", None, Event::UserPromptSubmit), &["setup", "gather", "act"]);
+        let s = run(vec![(ducks(), T0 + 1)]);
+        assert_eq!((s.steps.len(), s.step), (3, Some(0)), "seated on step 1");
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!((v["steps"].clone(), v["step"].clone()), (serde_json::json!(["setup", "gather", "act"]), serde_json::json!(0)));
+
+        let s = apply(s, step("gather"), T0 + 2);
+        assert_eq!(s.step, Some(1));
+        assert_eq!(s.last_event_at, T0 + 1, "a step line is not activity");
+        let s = apply(s, step("nope"), T0 + 3);
+        assert_eq!(s.step, Some(1), "an unknown step name changes nothing");
+        let s = apply(s, with_steps(skill("ducks", None, pre("Skill", Some("peep:ducks"))), &["setup", "gather", "act"]), T0 + 4);
+        assert_eq!(s.step, Some(1), "the same run's Skill call keeps its place");
+        let s = apply(s, step("act"), T0 + 5);
+        assert_eq!(s.step, Some(2));
+
+        let s = apply(s, Event::Stop, T0 + 6);
+        assert_eq!((s.skill.as_deref(), s.steps.len(), s.step), (None, 0, None));
+        let v = serde_json::to_value(&s).unwrap();
+        assert!(v.get("steps").is_none() && v.get("step").is_none());
+        let s = apply(s, step("gather"), T0 + 7);
+        assert_eq!(s.step, None, "no skill, no step");
+    }
+
+    #[test]
+    fn a_skill_without_steps_has_no_progress() {
+        let s = run(vec![(skill("tweet", None, Event::UserPromptSubmit), T0 + 1), (Event::TranscriptStep { name: "read".into() }, T0 + 2)]);
+        assert_eq!((s.skill.as_deref(), s.steps.len(), s.step), (Some("tweet"), 0, None));
     }
 
     #[test]

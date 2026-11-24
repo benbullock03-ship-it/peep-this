@@ -84,6 +84,8 @@ const DISK_BOX_KEY = "peepthis.diskBox.dismissed";
 const HOVER_MS = 400;
 const COPIED_MS = 1200;
 const HINT_MS = 6000;
+/** Insert frame 1 (skill-pack-3 SPEC §01.2). */
+const LIFT_MS = 80;
 
 let diskBoxDismissed = (() => {
   try {
@@ -218,6 +220,30 @@ export function createTray(jump: Jump) {
     hintTimer = window.setTimeout(clear, HINT_MS);
   };
 
+  const cells: HTMLButtonElement[] = [];
+  /** skill-pack-3 SPEC §01.7: the seated skill's cell shows the empty slot and takes no click; `lift` plays frame 1 first. */
+  const out = (skill: string | undefined, lift: boolean) => {
+    for (const b of cells) {
+      const f = TRAY.find((t) => t.skill === b.dataset.skill)!;
+      const isOut = b.dataset.skill === skill;
+      if (isOut === b.classList.contains("is-out")) continue;
+      b.classList.toggle("is-out", isOut);
+      b.disabled = isOut;
+      b.setAttribute("aria-label", isOut ? `${f.name}: in the drive` : `${f.name}: copy ${jumpCommand(f.skill)}`);
+      if (isOut && b.tabIndex === 0) {
+        const next = [...b.parentElement!.querySelectorAll<HTMLButtonElement>(".tray-disk:not(:disabled)")][0];
+        if (next) {
+          b.tabIndex = -1;
+          next.tabIndex = 0;
+        }
+      }
+      if (isOut && lift) {
+        b.classList.add("is-lifting");
+        setTimeout(() => b.classList.remove("is-lifting"), LIFT_MS);
+      }
+    }
+  };
+
   /** One roving tab stop per group: arrows move, Home/End jump. */
   const diskGroup = (list: typeof TRAY, parent: HTMLElement) => {
     const disks = list.map((f, i) => {
@@ -231,6 +257,7 @@ export function createTray(jump: Jump) {
       b.addEventListener("focus", () => showCard(b, f));
       b.addEventListener("blur", () => hideCard(b));
       b.addEventListener("click", () => void fire(b, jumpCommand(f.skill)));
+      cells.push(b);
       return b;
     });
     parent.addEventListener("keydown", (e) => {
@@ -273,5 +300,5 @@ export function createTray(jump: Jump) {
   pack.setAttribute("aria-label", `Pack up: copy ${jumpCommand("packup")}`);
   pack.addEventListener("click", () => void fire(pack, jumpCommand("packup")));
 
-  return { el: sec, clear, fire };
+  return { el: sec, clear, fire, out };
 }
