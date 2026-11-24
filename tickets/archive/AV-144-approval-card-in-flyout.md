@@ -1,7 +1,7 @@
 ---
 id: AV-144
 title: Approval card in the strip flyout
-status: done
+status: closed
 depends: []
 ---
 

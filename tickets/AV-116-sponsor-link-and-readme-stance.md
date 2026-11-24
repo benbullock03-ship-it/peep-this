@@ -1,9 +1,8 @@
 ---
 id: AV-116
 title: Sponsor link and README stance
-status: deferred
-reason: a sponsor link before a release reads as asking before giving (AV-131 answer 2)
-wake: top 3 beta confusion issues fixed
+status: blocked
+reason: owner enables GitHub Sponsors on benbullock03-ship-it (un-deferred by owner 2026-11-24)
 depends: []
 attended: true
 ---
