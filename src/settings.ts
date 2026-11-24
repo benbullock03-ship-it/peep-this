@@ -3,7 +3,6 @@ import { NUDGE_RANGE } from "./emote";
 import { comboFromKey } from "./inbox";
 import type { RulesView, TrailEntry, TrailOutcome } from "./model";
 import { usesText } from "./rules";
-import { THEME_PREFS, type ThemePref } from "./theme";
 import { entryTitle, filterTrail, formatWhen, LOG_MAX, markOf, OUTCOMES, sessionOptions, shownTarget, type TrailFilter } from "./trail";
 
 /** hotkey.rs `Status`. */
@@ -11,17 +10,16 @@ export type HotkeyStatus = { hotkey: string; registered: boolean; error?: string
 
 type HotkeyApi = { get: () => Promise<HotkeyStatus>; set: (combo: string) => Promise<HotkeyStatus> };
 
-export type SettingsApi = {
+/** The settings that are not look, alerts or pack: the More section of Make it yours. */
+export type MoreApi = {
   log: () => Promise<TrailEntry[]>;
   enabled: () => Promise<boolean>;
   setEnabled: (on: boolean) => Promise<boolean>;
   hotkey?: HotkeyApi;
   toggleHotkey?: HotkeyApi;
-  theme?: { get: () => ThemePref; set: (pref: ThemePref) => void };
   rules?: { view: () => Promise<RulesView>; revoke: (ruleId: string) => Promise<RulesView> };
   away?: { get: () => Promise<number>; set: (minutes: number) => Promise<number> };
   summary?: Switch;
-  sound?: Switch;
   nudge?: { get: () => Promise<number>; set: (pct: number) => Promise<number> };
   moods?: Switch;
 };
@@ -45,31 +43,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?:
   return e;
 }
 
-/** The settings view: the trail switch and the full, filterable decision log. */
-export function createSettings(host: HTMLElement, api: SettingsApi, onClose: () => void) {
-  host.replaceChildren();
-  const head = el("div", "settings-head", host);
-  el("h2", "settings-title", head, "Settings");
-  const close = el("button", "settings-close", head, "×");
-  close.type = "button";
-  close.title = "Back to sessions";
-  close.setAttribute("aria-label", "Back to sessions");
-  close.addEventListener("click", onClose);
-
-  const toggleRow = el("label", "settings-toggle", host);
-  const toggle = el("input", "", toggleRow);
-  toggle.type = "checkbox";
-  el("span", "", toggleRow, "Record approval decisions");
-  el("p", "settings-note", host, "Keeps the command or path, never file contents. Entries older than 90 days are removed.");
+/** Make it yours' More section: approvals, hotkeys, away, moods, nudge, rules and the filterable decision log. */
+export function createMore(host: HTMLElement, api: MoreApi) {
+  const trail = createSwitchField(host, { get: api.enabled, set: api.setEnabled }, TRAIL_TEXT, "trail-toggle");
   const err = el("p", "settings-error", host);
   err.hidden = true;
 
   const hotkey = api.hotkey ? createHotkeyField(host, api.hotkey, INBOX_FIELD) : null;
   const toggleHotkey = api.toggleHotkey ? createHotkeyField(host, api.toggleHotkey, TOGGLE_FIELD) : null;
-  const themeSelect = api.theme ? createThemeField(host, api.theme) : null;
   const away = api.away ? createAwayField(host, api.away) : null;
   const summary = api.summary ? createSwitchField(host, api.summary, SUMMARY_TEXT) : null;
-  const sound = api.sound ? createSwitchField(host, api.sound, SOUND_TEXT, "sound-toggle") : null;
   const moods = api.moods ? createSwitchField(host, api.moods, MOODS_TEXT, "moods-toggle") : null;
   const nudge = api.nudge ? createNudgeField(host, api.nudge) : null;
   const rules = api.rules ? createRulesField(host, api.rules) : null;
@@ -129,26 +112,10 @@ export function createSettings(host: HTMLElement, api: SettingsApi, onClose: () 
   text.addEventListener("input", renderList);
   session.addEventListener("change", renderList);
   outcome.addEventListener("change", renderList);
-  toggle.addEventListener("change", async () => {
-    const want = toggle.checked;
-    toggle.disabled = true;
-    try {
-      toggle.checked = await api.setEnabled(want);
-      err.hidden = true;
-    } catch (e) {
-      toggle.checked = !want;
-      err.textContent = `Could not save: ${e}`;
-      err.hidden = false;
-    } finally {
-      toggle.disabled = false;
-    }
-  });
 
   async function refresh() {
     try {
-      const [log, on] = await Promise.all([api.log(), api.enabled()]);
-      entries = log;
-      toggle.checked = on;
+      entries = await api.log();
       err.hidden = true;
     } catch (e) {
       err.textContent = `Could not read the log: ${e}`;
@@ -156,8 +123,7 @@ export function createSettings(host: HTMLElement, api: SettingsApi, onClose: () 
     }
     renderSessions();
     renderList();
-    if (themeSelect && api.theme) themeSelect.value = api.theme.get();
-    await Promise.all([hotkey?.refresh(), toggleHotkey?.refresh(), rules?.refresh(), away?.refresh(), summary?.refresh(), sound?.refresh(), moods?.refresh(), nudge?.refresh()]);
+    await Promise.all([trail.refresh(), hotkey?.refresh(), toggleHotkey?.refresh(), rules?.refresh(), away?.refresh(), summary?.refresh(), moods?.refresh(), nudge?.refresh()]);
   }
 
   return {
@@ -169,7 +135,7 @@ export function createSettings(host: HTMLElement, api: SettingsApi, onClose: () 
 }
 
 /** AV-31: confirmed auto-allow rules with their use counts; Delete revokes. */
-function createRulesField(host: HTMLElement, api: NonNullable<SettingsApi["rules"]>) {
+function createRulesField(host: HTMLElement, api: NonNullable<MoreApi["rules"]>) {
   el("h3", "settings-sub", host, "Auto-allow rules");
   el("p", "settings-note", host, "Offered after three identical allows in one project. Never used for destructive requests.");
   const msg = el("p", "settings-error", host);
@@ -216,20 +182,8 @@ function createRulesField(host: HTMLElement, api: NonNullable<SettingsApi["rules
   };
 }
 
-const THEME_LABELS: Record<ThemePref, string> = { system: "Match Windows", dark: "Dark", light: "Light" };
-
-function createThemeField(host: HTMLElement, api: NonNullable<SettingsApi["theme"]>) {
-  el("h3", "settings-sub", host, "Theme");
-  const select = el("select", "log-select theme-select", host);
-  select.setAttribute("aria-label", "Theme");
-  for (const p of THEME_PREFS) el("option", "", select, THEME_LABELS[p]).value = p;
-  select.value = api.get();
-  select.addEventListener("change", () => api.set(select.value as ThemePref));
-  return select;
-}
-
 /** AV-32: how long without input counts as away; a locked screen always does. */
-function createAwayField(host: HTMLElement, api: NonNullable<SettingsApi["away"]>) {
+function createAwayField(host: HTMLElement, api: NonNullable<MoreApi["away"]>) {
   el("h3", "settings-sub", host, "Away after");
   const select = el("select", "log-select away-select", host);
   select.setAttribute("aria-label", "Away after");
@@ -262,7 +216,7 @@ function createAwayField(host: HTMLElement, api: NonNullable<SettingsApi["away"]
 }
 
 /** AV-70: the context % at which a tired peep suggests Pack Up (FLOPPY-SPEC §09, §15). */
-function createNudgeField(host: HTMLElement, api: NonNullable<SettingsApi["nudge"]>) {
+function createNudgeField(host: HTMLElement, api: NonNullable<MoreApi["nudge"]>) {
   el("h3", "settings-sub", host, "Context nudge");
   const row = el("label", "nudge-row", host);
   el("span", "", row, "Nudge at");
@@ -305,45 +259,54 @@ function createNudgeField(host: HTMLElement, api: NonNullable<SettingsApi["nudge
   };
 }
 
+const TRAIL_TEXT = {
+  label: "Record approval decisions",
+  note: "Keeps the command or path, never file contents. Entries older than 90 days are removed.",
+};
 const SUMMARY_TEXT = {
   label: "Summarise the away card with Haiku",
   note: "Off by default. Each return runs one claude -p call: it spends your rate limit, needs the network, and sends each session's name, changed file names, counts and last line to the model. The facts card shows first either way.",
 };
-const SOUND_TEXT = {
-  label: "Play a sound on waiting or error",
-  note: "Off by default. The Windows Asterisk sound, when a session needs you or hits an error; never for finished turns or subagents.",
-};
-
 const MOODS_TEXT = {
   label: "Show moods",
   note: "Off by default. Peeps sweat, yawn and offer Pack Up near full context, worry, cheer, wave and nap. The clash bolt shows either way.",
 };
 
+/** A Make it yours switch row (the whole row is the switch), with its own error line. */
 function createSwitchField(host: HTMLElement, api: Switch, text: { label: string; note: string }, cls = "") {
-  const row = el("label", `settings-toggle ${cls}`.trim(), host);
-  const box = el("input", "", row);
-  box.type = "checkbox";
-  el("span", "", row, text.label);
-  el("p", "settings-note", host, text.note);
+  const row = el("button", `miy-row ${cls}`.trim(), host);
+  row.type = "button";
+  row.setAttribute("role", "switch");
+  const tx = el("span", "tx", row, text.label);
+  el("small", "", tx, text.note);
+  const val = el("span", "miy-val", row);
+  el("i", "", el("span", "miy-switch", row));
   const msg = el("p", "settings-error", host);
   msg.hidden = true;
-  box.addEventListener("change", async () => {
-    box.disabled = true;
+  const show = (on: boolean) => {
+    row.setAttribute("aria-checked", String(on));
+    val.textContent = on ? "on" : "off";
+  };
+  show(false);
+  row.addEventListener("click", async () => {
+    const want = row.getAttribute("aria-checked") !== "true";
+    show(want);
+    row.disabled = true;
     try {
-      box.checked = await api.set(box.checked);
+      show(await api.set(want));
       msg.hidden = true;
     } catch (e) {
-      box.checked = !box.checked;
+      show(!want);
       msg.textContent = `Could not save: ${e}`;
       msg.hidden = false;
     } finally {
-      box.disabled = false;
+      row.disabled = false;
     }
   });
   return {
     async refresh() {
       try {
-        box.checked = await api.get();
+        show(await api.get());
       } catch (e) {
         msg.textContent = `Could not read the setting: ${e}`;
         msg.hidden = false;

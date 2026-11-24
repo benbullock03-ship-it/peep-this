@@ -151,7 +151,7 @@ pub fn setup<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
 
     let show_hide = MenuItem::with_id(app, "toggle", "Show/Hide", true, None::<&str>)?;
     let strip = MenuItem::with_id(app, "strip", "Collapse to strip", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "Decision log and settings", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Make it yours", true, None::<&str>)?;
     let learned = MenuItem::with_id(app, "learned", "What Peep taught you", true, None::<&str>)?;
     let install = MenuItem::with_id(app, "install", "Install integration", true, None::<&str>)?;
     let uninstall = MenuItem::with_id(app, "uninstall", "Uninstall integration", true, None::<&str>)?;

@@ -179,7 +179,7 @@ pub fn archive_dir(repo: &Path) -> PathBuf {
 }
 
 /// Flat frontmatter keys (formats.md); `None` without an opening and closing `---`.
-fn frontmatter(text: &str) -> Option<HashMap<&str, &str>> {
+pub(crate) fn frontmatter(text: &str) -> Option<HashMap<&str, &str>> {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next()?.trim() != "---" {
         return None;

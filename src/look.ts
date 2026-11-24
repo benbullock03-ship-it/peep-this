@@ -34,7 +34,8 @@ export type LookStore = {
   /** For a project known only by its folder (the closed shelf): the hashed look plus any override. */
   forCwd: (cwd: string) => Identity;
   accessories: () => readonly string[];
-  set: (s: Session, look: Look | null) => void;
+  /** Resolves false when the save failed and the old look came back. */
+  set: (s: Session, look: Look | null) => Promise<boolean>;
   load: (looks: Looks) => void;
 };
 
@@ -64,10 +65,17 @@ export function createLookStore(
       if (look) next[key] = look;
       else delete next[key];
       load(next);
-      save(key, look).then(load, (err) => {
-        console.error("peepthis: set_peep_look failed", err);
-        load(prev);
-      });
+      return save(key, look).then(
+        (saved) => {
+          load(saved);
+          return true;
+        },
+        (err) => {
+          console.error("peepthis: set_peep_look failed", err);
+          load(prev);
+          return false;
+        },
+      );
     },
   };
 }

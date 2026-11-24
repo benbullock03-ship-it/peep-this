@@ -10,7 +10,7 @@ import { createDigestCard } from "./digestCard";
 import { createInbox, type InboxDeps } from "./inboxView";
 import { createLearned, type Learned, type LearnedApi } from "./learned";
 import { createLimits } from "./limits";
-import type { Digest, RulesView, Session, Snapshot, Tip, TrailEntry } from "./model";
+import type { Digest, Repo, RulesView, Session, Snapshot, Tip, TrailEntry } from "./model";
 import { EMPTY_RULES, offersFor, ruleLive } from "./rules";
 import { reducedMotion } from "./motion";
 import { pinsPeek } from "./peek";
@@ -18,7 +18,10 @@ import { identityFor } from "./identity";
 import { createLookStore, type Look, type Looks } from "./look";
 import { createList } from "./rows";
 import { createToastIcons } from "./toastIcon";
-import { createSettings, type HotkeyStatus, type SettingsApi } from "./settings";
+import { createMakeItYours, type PageApi, type PageDeps, type Target } from "./miy";
+import type { AlertPrefs, RepoPrefs } from "./prefs";
+import type { HotkeyStatus } from "./settings";
+import { sortSessions } from "./sort";
 import { createStrip, slotCenter, type StripActions } from "./stripPlate";
 import { initTheme } from "./theme";
 import { ROW_TRAIL } from "./trail";
@@ -188,19 +191,26 @@ function showNotice(text: string) {
   root.prepend(n);
 }
 
-function mountSettings(api: SettingsApi) {
-  const settings = createSettings(settingsEl, { ...api, theme }, () => showSettings(false));
+/** The open row's session, else the top row's, with its repo. */
+function targetOf(openId: string | null, sessions: readonly Session[], repos: readonly Repo[] = []): Target | null {
+  const s = sessions.find((x) => x.id === openId) ?? sortSessions(sessions)[0];
+  return s ? { session: s, repo: repos.find((r) => r.sessions.includes(s.id)) } : null;
+}
+
+function mountSettings(api: Omit<PageApi, "theme">, deps: PageDeps) {
+  const settings = createMakeItYours(settingsEl, { ...api, theme }, deps, () => showSettings(false));
   function showSettings(open: boolean) {
     settingsEl.hidden = !open;
     root.hidden = open;
     settingsBtn.setAttribute("aria-pressed", String(open));
-    if (open) void settings.refresh();
+    if (open) void settings.open();
   }
   settingsBtn.hidden = false;
   settingsBtn.addEventListener("click", () => showSettings(settingsEl.hidden !== false));
   return {
     show: showSettings,
     refresh: () => settings.refresh(),
+    lookChanged: settings.lookChanged,
     hotkeyStatus: settings.hotkeyStatus,
     toggleHotkeyStatus: settings.toggleHotkeyStatus,
     rulesChanged: settings.rulesChanged,
@@ -259,6 +269,7 @@ function runDemo() {
   let inbox: ReturnType<typeof mountInbox> | null = null;
   let saved: Looks = {};
   let redraw = () => {};
+  let lookChanged = () => {};
   const looks = createLookStore(
     demoIdentity,
     async (key, look) => {
@@ -267,7 +278,10 @@ function runDemo() {
       else delete next[key];
       return (saved = next);
     },
-    () => redraw(),
+    () => {
+      redraw();
+      lookChanged();
+    },
   );
   const render = createList(
     root,
@@ -286,7 +300,6 @@ function runDemo() {
       render(snap.sessions);
       return true;
     },
-    looks,
   );
   const renderStrip = createStrip(stripEl, stripActions, looks.identityOf);
   const renderClosed = createClosedShelf(root, undefined, looks.forCwd);
@@ -300,18 +313,44 @@ function runDemo() {
   let hotkey: HotkeyStatus = { hotkey: "Ctrl+Alt+I", registered: true };
   let toggleHotkey: HotkeyStatus = { hotkey: "Ctrl+Alt+P", registered: true };
   let nudgePct: number = NUDGE_RANGE.initial;
-  let soundOn = false;
   let moodsOn = false;
-  const settings = mountSettings({
-    nudge: { get: async () => nudgePct, set: async (pct) => (nudgePct = pct) },
-    sound: { get: async () => soundOn, set: async (on) => (soundOn = on) },
-    moods: { get: async () => moodsOn, set: async (on) => (moodsOn = on) },
-    log: async () => [],
-    enabled: async () => trailOn,
-    setEnabled: async (on) => (trailOn = on),
-    hotkey: { get: async () => hotkey, set: async (combo) => (hotkey = { hotkey: combo, registered: true }) },
-    toggleHotkey: { get: async () => toggleHotkey, set: async (combo) => (toggleHotkey = { hotkey: combo, registered: true }) },
-  });
+  let alerts: AlertPrefs = { toast: true, wait: false, error: false };
+  // `?miy=fail` makes every repo save fail, to show the not-saved slot.
+  const failSaves = params.get("miy") === "fail";
+  const repoPrefs = new Map<string, RepoPrefs>();
+  const prefsOf = (root: string): RepoPrefs => {
+    const setup = snap.repos?.find((r) => r.root === root)?.setup !== false;
+    return repoPrefs.get(root) ?? { root, setup, skillsOff: [], qtRound: 4, shootWidths: [375, 1280] };
+  };
+  const PREF_FIELD = { "skills.off": "skillsOff", "qt.round": "qtRound", "shoot.widths": "shootWidths" } as const;
+  const settings = mountSettings(
+    {
+      nudge: { get: async () => nudgePct, set: async (pct) => (nudgePct = pct) },
+      moods: { get: async () => moodsOn, set: async (on) => (moodsOn = on) },
+      alerts: { get: async () => alerts, set: async (key, on) => (alerts = { ...alerts, [key]: on }) },
+      pack: {
+        get: async (root) => prefsOf(root),
+        set: async (root, key, value) => {
+          if (failSaves) throw new Error("demo: save failed");
+          const next = { ...prefsOf(root), [PREF_FIELD[key]]: value };
+          repoPrefs.set(root, next);
+          return next;
+        },
+      },
+      log: async () => [],
+      enabled: async () => trailOn,
+      setEnabled: async (on) => (trailOn = on),
+      hotkey: { get: async () => hotkey, set: async (combo) => (hotkey = { hotkey: combo, registered: true }) },
+      toggleHotkey: { get: async () => toggleHotkey, set: async (combo) => (toggleHotkey = { hotkey: combo, registered: true }) },
+    },
+    {
+      looks,
+      target: () => targetOf(render.openId(), snap.sessions, snap.repos),
+      jump: async (_id, cmd) => navigator.clipboard?.writeText(cmd).then(() => true, () => false) ?? false,
+    },
+  );
+  lookChanged = settings.lookChanged;
+  if (params.has("miy")) settings.show(true);
   inbox = mountInbox({ reveal: () => settings.show(false), focusTerminal: () => {}, leave: () => {} });
   inbox.setHotkey(hotkey.hotkey);
   // `?learned` opens the learned list as after two tips, one skill run and one cited pattern.
@@ -364,7 +403,7 @@ function runDemo() {
 
 /** `?empty` shows the house peep; `?empty=banner` adds the first-run banner, `?empty=cycle` brings one session in and out. */
 function runEmpty(mode: string) {
-  const render = createList(root, demoIdentity, undefined, undefined, undefined, undefined, undefined, undefined, undefined, async () => {});
+  const render = createList(root, demoIdentity, undefined, undefined, undefined, undefined, undefined, undefined, async () => {});
   const renderStrip = createStrip(stripEl, stripActions, demoIdentity);
   if (mode === "banner") createBanner(root, { install: async () => {} }).render("missing");
   render([], undefined, undefined, mode === "banner" ? "missing" : "installed");
@@ -392,10 +431,14 @@ async function runLive() {
   let rulesView: RulesView = EMPTY_RULES;
   let lastSnap: Snapshot | null = null;
   const toastIcons = createToastIcons((cwd, png) => invoke("set_toast_icon", { cwd, png }));
+  let lookChanged = () => {};
   const looks = createLookStore(
     (s) => identityFor(s.cwd),
     (key, look) => invoke<Looks>("set_peep_look", { key, look }),
-    () => lastSnap && render(lastSnap),
+    () => {
+      if (lastSnap) render(lastSnap);
+      lookChanged();
+    },
   );
   const renderList = createList(
     root,
@@ -410,13 +453,20 @@ async function runLive() {
       live: (id) => ruleLive(rulesView, id),
     },
     (id) => invoke<boolean>("end_session", { sessionId: id }),
-    looks,
     (id) => invoke("dismiss_tip", { sessionId: id }),
     () => invoke("install_integration"),
   );
   const renderStrip = createStrip(stripEl, stripActions, looks.identityOf);
   const renderClosed = createClosedShelf(root, undefined, looks.forCwd);
   const settings = mountSettings({
+    alerts: {
+      get: () => invoke<AlertPrefs>("alert_prefs"),
+      set: (key, on) => invoke<AlertPrefs>("set_alert_pref", { key, on }),
+    },
+    pack: {
+      get: (root) => invoke<RepoPrefs>("repo_prefs", { root }),
+      set: (root, key, value) => invoke<RepoPrefs>("set_repo_pref", { root, key, value }),
+    },
     log: () => invoke<TrailEntry[]>("trail_log"),
     enabled: () => invoke<boolean>("trail_enabled"),
     setEnabled: (on) => invoke<boolean>("set_trail_enabled", { on }),
@@ -440,10 +490,6 @@ async function runLive() {
       get: () => invoke<boolean>("digest_summary"),
       set: (on) => invoke<boolean>("set_digest_summary", { on }),
     },
-    sound: {
-      get: () => invoke<boolean>("alert_sound"),
-      set: (on) => invoke<boolean>("set_alert_sound", { on }),
-    },
     nudge: {
       get: () => invoke<number>("nudge_pct"),
       set: (pct) => invoke<number>("set_nudge_pct", { pct }),
@@ -452,7 +498,17 @@ async function runLive() {
       get: () => invoke<boolean>("moods_on"),
       set: (on) => invoke<boolean>("set_moods_on", { on }),
     },
+  }, {
+    looks,
+    target: () => targetOf(renderList.openId(), sessions, lastSnap?.repos),
+    // Copy before focusing: the clipboard refuses a write once the terminal has taken focus.
+    jump: async (sessionId, cmd) => {
+      const ok = await (navigator.clipboard?.writeText(cmd).then(() => true, () => false) ?? false);
+      invoke<boolean>("focus_session", { sessionId }).catch((err) => console.error("peepthis: focus_session failed", err));
+      return ok;
+    },
   });
+  lookChanged = settings.lookChanged;
   const learned = mountLearned(
     { seen: () => invoke<Learned>("learned"), open: (url) => void invoke("open_source", { url }) },
     () => settings.show(false),

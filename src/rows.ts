@@ -11,8 +11,6 @@ import { createKids, type KidsRender } from "./kidRows";
 import { limitWarning, type LimitWarning } from "./limits";
 import type { RateLimits, Repo, RepoTicket, RuleOffer, Session, Snapshot, State, Tip, TrailEntry } from "./model";
 import { MOTION_MS, motionMs, reducedMotion } from "./motion";
-import type { LookStore } from "./look";
-import { createPicker } from "./picker";
 import { requestFocus, toRowView, type IdentityOf, type OnFocus, type RowView } from "./rowView";
 import { createOffers, type AnswerOffer } from "./ruleOffer";
 import { createShelf } from "./shelf";
@@ -65,7 +63,6 @@ type Facts = {
   shelf: (tickets: readonly RepoTicket[] | undefined) => void;
   arc: (repo: Repo | undefined) => void;
   end?: HTMLButtonElement;
-  pick?: (s: Session) => void;
 };
 
 type Row = {
@@ -136,7 +133,7 @@ function bubble(parent: HTMLElement): HTMLElement {
   return el("span", "", el("span", "ps-bubble", parent));
 }
 
-function createFacts(jump: Jump, withEnd: boolean, looks?: LookStore): Facts {
+function createFacts(jump: Jump, withEnd: boolean): Facts {
   const box = el("div", "ps-facts");
   const tray = createTray(jump);
   box.appendChild(tray.el);
@@ -158,8 +155,6 @@ function createFacts(jump: Jump, withEnd: boolean, looks?: LookStore): Facts {
   ctxRow.appendChild(ctx.el);
   const ctxValue = el("span", "", ctxRow);
   const cwd = el("div", "ps-path", box);
-  const picker = looks ? createPicker(looks) : null;
-  if (picker) box.appendChild(picker.el);
   const trail = el("div", "ps-trail", box);
   trail.setAttribute("aria-label", "Recent approval decisions");
   let end: HTMLButtonElement | undefined;
@@ -168,10 +163,10 @@ function createFacts(jump: Jump, withEnd: boolean, looks?: LookStore): Facts {
     end.textContent = END_LABEL;
     end.title = "Hold for 1 second to end this session's process";
   }
-  return { el: box, since, model, kind, branch, tool, ctx, ctxValue, cwd, trail, trailKey: "-", clearHint: tray.clear, out: tray.out, shelf: shelf.render, arc: arc.render, end, pick: picker?.fill };
+  return { el: box, since, model, kind, branch, tool, ctx, ctxValue, cwd, trail, trailKey: "-", clearHint: tray.clear, out: tray.out, shelf: shelf.render, arc: arc.render, end };
 }
 
-function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, withEnd = false, looks?: LookStore): Row {
+function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, withEnd = false): Row {
   const item = el("div", "ps-item");
   item.dataset.id = s.id;
 
@@ -212,7 +207,7 @@ function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, wi
   nudgeLater.textContent = "Not yet";
   const tipOk = button("nudge-later tip-ok", nudge);
   tipOk.textContent = "Got it";
-  const facts = createFacts(jump, withEnd, looks);
+  const facts = createFacts(jump, withEnd);
 
   let cards: Row["cards"];
   if (decide) {
@@ -441,7 +436,6 @@ function fillFacts(r: Row, now: number) {
   if (x.end) x.end.parentElement!.hidden = !r.session.alive;
   x.arc(r.repo);
   x.shelf(r.repo?.tickets);
-  x.pick?.(r.session);
 }
 
 function fillTrail(r: Row, entries: readonly TrailEntry[] | undefined, rules?: RowRules) {
@@ -530,7 +524,6 @@ export function createList(
   trailOf?: TrailOf,
   rules?: RowRules,
   onEnd?: EndSession,
-  looks?: LookStore,
   onDismissTip?: (sessionId: string) => Promise<unknown>,
   onInstall?: () => Promise<unknown>,
 ) {
@@ -759,7 +752,7 @@ export function createList(
       seen.add(s.id);
       let r = rows.get(s.id);
       if (!r) {
-        r = createRow(s, jumpFor(s.id), onDecide, rules, !!onEnd, looks);
+        r = createRow(s, jumpFor(s.id), onDecide, rules, !!onEnd);
         if (r.facts.end) bindEnd(r, r.facts.end);
         rows.set(s.id, r);
         enter(r.el, firstRender ? Math.min(seen.size - 1, MAX_STAGGER) * STAGGER_MS : 0);
@@ -818,5 +811,5 @@ export function createList(
     clearTimeout(foldTimer);
     if (foldAt !== null) foldTimer = window.setTimeout(() => render(sessions), Math.max(0, foldAt - Date.now()) + 50);
   }
-  return render;
+  return Object.assign(render, { openId: () => open?.session.id ?? null });
 }

@@ -16,6 +16,8 @@ Extras: reach for these when the moment comes.
 /peep:coderot  use between tickets, to check the tests can actually fail
 /peep:bigpeep  use when several tickets are ready and you want them worked in order, one commit each
 /peep:tweet    use when stuck on something another session may know, or about to change a file another session is in
+
+Change your mind later on the widget's Make it yours page: skills on or off, round size, Shoot widths, your peep's look.
 ```
 
 Shoot sits in Core only when the setup has a `url`; without one, drop line 3, renumber, drop `prove, ` from the heading, and list Shoot first in the Extras block with its use-when line (`/peep:shoot    use after a web UI change, before calling it done`), since it cannot run there. No other skill is staged or hidden.

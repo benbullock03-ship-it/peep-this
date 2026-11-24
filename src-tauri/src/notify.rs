@@ -1,7 +1,6 @@
 //! AV-14: toast on entering `waiting`, with de-duplication (spec §3.6).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::state::{Session, State};
@@ -118,21 +117,22 @@ pub struct Notifier {
     view: View,
     front: Front,
     show: Show,
-    sound_on: Box<dyn Fn() -> bool + Send + Sync>,
+    prefs: Box<dyn Fn() -> AlertPrefs + Send + Sync>,
     chime: Chime,
 }
 
 impl Notifier {
-    pub fn new(view: View, front: Front, show: Show, sound_on: Box<dyn Fn() -> bool + Send + Sync>, chime: Chime) -> Notifier {
-        Notifier { last: Mutex::new(HashMap::new()), view, front, show, sound_on, chime }
+    pub fn new(view: View, front: Front, show: Show, prefs: Box<dyn Fn() -> AlertPrefs + Send + Sync>, chime: Chime) -> Notifier {
+        Notifier { last: Mutex::new(HashMap::new()), view, front, show, prefs, chime }
     }
 
     /// For a session entering `waiting` or `error`; returns whether a toast was shown.
     pub fn alert(&self, s: &Session, now: u64) -> bool {
-        if (self.sound_on)() {
+        let prefs = (self.prefs)();
+        if prefs.sound_for(s.state) {
             (self.chime)();
         }
-        if s.state != State::Waiting {
+        if s.state != State::Waiting || !prefs.toast {
             return false;
         }
         {
@@ -152,32 +152,64 @@ impl Notifier {
     }
 }
 
-const SOUND_KEY: &str = "alertSound";
+/// AV-130: the Alerts switches. Toast on by default, both sounds off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct AlertPrefs {
+    pub toast: bool,
+    pub wait: bool,
+    pub error: bool,
+}
 
-/// The alert-sound setting, off by default.
-pub struct Sound(AtomicBool);
-
-impl Sound {
-    pub fn load() -> Sound {
-        let on = crate::away::read_settings(&crate::away::settings_path()).get(SOUND_KEY).and_then(|v| v.as_bool());
-        Sound(AtomicBool::new(on.unwrap_or(false)))
+impl AlertPrefs {
+    fn sound_for(&self, state: State) -> bool {
+        if state == State::Waiting { self.wait } else { self.error }
     }
 
-    pub fn on(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+    /// `alertSound` is AV-111's one switch for both sounds, so it seeds the error sound until that is set.
+    fn from_settings(v: &serde_json::Value) -> AlertPrefs {
+        let get = |k: &str| v.get(k).and_then(serde_json::Value::as_bool);
+        let wait = get(KEY_WAIT).unwrap_or(false);
+        AlertPrefs { toast: get(KEY_TOAST).unwrap_or(true), wait, error: get(KEY_ERROR).unwrap_or(wait) }
+    }
+}
+
+const KEY_TOAST: &str = "alertToast";
+const KEY_WAIT: &str = "alertSound";
+const KEY_ERROR: &str = "alertSoundError";
+
+pub struct Alerts(Mutex<AlertPrefs>);
+
+impl Alerts {
+    pub fn load() -> Alerts {
+        Alerts(Mutex::new(AlertPrefs::from_settings(&crate::away::read_settings(&crate::away::settings_path()))))
+    }
+
+    pub fn get(&self) -> AlertPrefs {
+        *self.0.lock().unwrap()
     }
 }
 
 #[tauri::command]
-pub fn alert_sound(sound: tauri::State<'_, Arc<Sound>>) -> bool {
-    sound.on()
+pub fn alert_prefs(alerts: tauri::State<'_, Arc<Alerts>>) -> AlertPrefs {
+    alerts.get()
 }
 
 #[tauri::command]
-pub fn set_alert_sound(on: bool, sound: tauri::State<'_, Arc<Sound>>) -> Result<bool, String> {
-    crate::away::save_setting(&crate::away::settings_path(), SOUND_KEY, serde_json::Value::from(on)).map_err(|e| e.to_string())?;
-    sound.0.store(on, Ordering::Relaxed);
-    Ok(on)
+pub fn set_alert_pref(key: String, on: bool, alerts: tauri::State<'_, Arc<Alerts>>) -> Result<AlertPrefs, String> {
+    let setting = match key.as_str() {
+        "toast" => KEY_TOAST,
+        "wait" => KEY_WAIT,
+        "error" => KEY_ERROR,
+        _ => return Err(format!("not an alert switch: {key}")),
+    };
+    crate::away::save_setting(&crate::away::settings_path(), setting, serde_json::Value::from(on)).map_err(|e| e.to_string())?;
+    let mut p = alerts.0.lock().unwrap();
+    match key.as_str() {
+        "toast" => p.toast = on,
+        "wait" => p.wait = on,
+        _ => p.error = on,
+    }
+    Ok(*p)
 }
 
 /// The Windows "Asterisk" system sound; returns at once.
@@ -235,6 +267,7 @@ mod tests {
 
     const T0: u64 = 1_000_000;
     const AWAY: WidgetView = WidgetView { focused: false, hidden: false, overflowing: false };
+    const QUIET: AlertPrefs = AlertPrefs { toast: true, wait: false, error: false };
 
     fn session(events: Vec<Event>) -> Session {
         let base = Session::new("a", 1, "demo", "C:/p", "interactive", "cli", T0);
@@ -390,7 +423,7 @@ mod tests {
             Box::new(move || WidgetView { focused: *view.lock().unwrap(), ..AWAY }),
             Box::new(|_| false),
             Box::new(move |s: &Session| sink.lock().unwrap().push(s.id.clone())),
-            Box::new(|| false),
+            Box::new(|| QUIET),
             Box::new(|| {}),
         );
         let a = session(vec![perm()]);
@@ -416,7 +449,7 @@ mod tests {
             Box::new(|| AWAY),
             Box::new(move |_| *fg.lock().unwrap()),
             Box::new(move |_| *sink.lock().unwrap() += 1),
-            Box::new(|| false),
+            Box::new(|| QUIET),
             Box::new(|| {}),
         );
         let a = session(vec![perm()]);
@@ -429,7 +462,7 @@ mod tests {
     #[test]
     fn notify_sound_only_when_on_and_only_for_waiting_and_error() {
         let chimes = Arc::new(Mutex::new(0));
-        let on = Arc::new(Mutex::new(false));
+        let on = Arc::new(Mutex::new(QUIET));
         let (sink, switch) = (Arc::clone(&chimes), Arc::clone(&on));
         let n = Notifier::new(
             Box::new(|| AWAY),
@@ -441,11 +474,40 @@ mod tests {
         let waiting = session(vec![perm()]);
         n.alert(&waiting, T0);
         assert_eq!(*chimes.lock().unwrap(), 0, "off by default");
-        *on.lock().unwrap() = true;
+        *on.lock().unwrap() = AlertPrefs { wait: true, error: true, ..QUIET };
         n.alert(&waiting, T0 + 1);
         let error = state::apply(waiting.clone(), Event::StopFailure { summary: "boom".into() }, T0 + 2);
         assert!(!n.alert(&error, T0 + 2), "error never toasts");
         assert_eq!(*chimes.lock().unwrap(), 2, "chimes even while the terminal is foreground");
+        *on.lock().unwrap() = AlertPrefs { wait: false, error: true, ..QUIET };
+        n.alert(&waiting, T0 + 3);
+        assert_eq!(*chimes.lock().unwrap(), 2, "the two sounds are independent");
+        n.alert(&error, T0 + 4);
+        assert_eq!(*chimes.lock().unwrap(), 3);
+    }
+
+    #[test]
+    fn notify_toast_switch_off_shows_nothing() {
+        let shown = Arc::new(Mutex::new(0));
+        let sink = Arc::clone(&shown);
+        let n = Notifier::new(
+            Box::new(|| AWAY),
+            Box::new(|_| false),
+            Box::new(move |_| *sink.lock().unwrap() += 1),
+            Box::new(|| AlertPrefs { toast: false, ..QUIET }),
+            Box::new(|| {}),
+        );
+        assert!(!n.alert(&session(vec![perm()]), T0));
+        assert_eq!(*shown.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn notify_old_sound_switch_seeds_both_sounds() {
+        let p = AlertPrefs::from_settings(&serde_json::json!({ "alertSound": true }));
+        assert_eq!(p, AlertPrefs { toast: true, wait: true, error: true });
+        let p = AlertPrefs::from_settings(&serde_json::json!({ "alertSound": true, "alertSoundError": false, "alertToast": false }));
+        assert_eq!(p, AlertPrefs { toast: false, wait: true, error: false });
+        assert_eq!(AlertPrefs::from_settings(&serde_json::Value::Null), QUIET);
     }
 
     #[test]

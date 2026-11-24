@@ -17,6 +17,7 @@ mod notify;
 mod peek;
 mod risk;
 mod rules;
+mod setup;
 mod snap;
 mod source;
 pub mod statusline_original;
@@ -118,8 +119,8 @@ fn wire_alerts(app: &tauri::App, store: &Arc<Store>) {
     let bundle_id = app.config().identifier.clone();
     let handle = app.handle().clone();
     let weak = Arc::downgrade(store);
-    let sound = Arc::new(notify::Sound::load());
-    app.manage(Arc::clone(&sound));
+    let alerts = Arc::new(notify::Alerts::load());
+    app.manage(Arc::clone(&alerts));
     let notifier = notify::Notifier::new(
         Box::new(|| notify::WidgetView {
             focused: window::is_focused(),
@@ -148,7 +149,7 @@ fn wire_alerts(app: &tauri::App, store: &Arc<Store>) {
                 eprintln!("peepthis: toast thread failed: {e}");
             }
         }),
-        Box::new(move || sound.on()),
+        Box::new(move || alerts.get()),
         Box::new(notify::chime),
     );
     store.set_alert(Box::new(move |s| {
@@ -316,8 +317,10 @@ pub fn run() {
             tip::dismiss_tip,
             learned::learned,
             learned::open_source,
-            notify::alert_sound,
-            notify::set_alert_sound,
+            notify::alert_prefs,
+            notify::set_alert_pref,
+            setup::repo_prefs,
+            setup::set_repo_pref,
             look::peep_looks,
             look::set_peep_look,
             look::set_toast_icon,
