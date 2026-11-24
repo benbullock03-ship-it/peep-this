@@ -81,6 +81,9 @@ pub struct Repo {
     /// Open tweets on `.peep/tweets.md` (formats.md §7, AV-94 mood).
     #[serde(skip)]
     pub tweets: Vec<Tweet>,
+    /// `.peep/runs` counts a Pack Up here (AV-115).
+    #[serde(skip)]
+    pub packed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -314,6 +317,7 @@ impl Shelf {
                     setup: root.join(".peep").join("setup.md").is_file(),
                     arc,
                     tweets: tweets(&root),
+                    packed: std::fs::read_to_string(root.join(".peep").join("runs")).is_ok_and(|r| crate::earned::packed_up_in(&r)),
                 }
             })
             .collect()

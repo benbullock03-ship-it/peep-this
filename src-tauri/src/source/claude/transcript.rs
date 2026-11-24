@@ -58,6 +58,8 @@ pub enum Item {
     Next(String),
     /// A `peep step: <name>` line in an assistant text block (AV-124).
     Step(String),
+    /// A line proving a milestone (AV-115), as its accessory id.
+    Earned(&'static str),
 }
 
 /// Names from every line matching `^peep step: ([a-z-]+)$`, in order.
@@ -105,6 +107,7 @@ pub fn parse_line(line: &str, cwd: &str) -> Result<Vec<Item>, String> {
             }
             for text in blocks.iter().filter(|b| block_type(b) == "text").filter_map(|b| b.get("text").and_then(Value::as_str)) {
                 items.extend(step_lines(text).map(Item::Step));
+                items.extend(text.lines().filter_map(crate::earned::from_reply_line).map(Item::Earned));
                 if let Some(next) = next_line(text) {
                     items.push(Item::Next(next));
                 }
@@ -308,7 +311,7 @@ pub fn translate(items: Vec<Item>, first: bool, last_model: &mut Option<String>)
                 Item::ToolResult { id } => pending.retain(|(p, _, _)| *p != id),
                 Item::ApiError { .. } => pending.clear(),
                 Item::Title { title, user } => titles[user as usize] = Some(title),
-                Item::Compacted | Item::Next(_) | Item::Step(_) => {}
+                Item::Compacted | Item::Next(_) | Item::Step(_) | Item::Earned(_) => {}
             }
         }
         if let Some(m) = model {
@@ -334,6 +337,7 @@ pub fn translate(items: Vec<Item>, first: bool, last_model: &mut Option<String>)
             Item::Compacted => out.push(Event::TranscriptCompacted),
             Item::Next(line) => out.push(Event::TranscriptNext { line }),
             Item::Step(name) => out.push(Event::TranscriptStep { name }),
+            Item::Earned(id) => out.push(Event::TranscriptEarned { id }),
         }
     }
     out
@@ -638,6 +642,16 @@ mod tests {
         assert_eq!(names, ["setup", "read-back"]);
         assert_eq!(translate(vec![Item::Step("act".into())], false, &mut None), vec![Event::TranscriptStep { name: "act".into() }]);
         assert_eq!(translate(vec![Item::Step("act".into())], true, &mut None), vec![], "a first scan replays history");
+    }
+
+    #[test]
+    fn transcript_milestone_lines_from_main_text_blocks_only_when_live() {
+        let (items, bad) = parse_all(&fixture("earned.jsonl"));
+        assert_eq!(bad, 0);
+        let earned: Vec<&Item> = items.iter().filter(|i| matches!(i, Item::Earned(_))).collect();
+        assert_eq!(earned, [&Item::Earned(crate::earned::CLEAR), &Item::Earned(crate::earned::SPOTLESS)], "not from a subagent");
+        assert_eq!(translate(items.clone(), false, &mut None).iter().filter(|e| matches!(e, Event::TranscriptEarned { .. })).count(), 2);
+        assert!(!translate(items, true, &mut None).iter().any(|e| matches!(e, Event::TranscriptEarned { .. })), "a first scan replays history");
     }
 
     #[test]

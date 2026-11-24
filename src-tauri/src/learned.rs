@@ -22,6 +22,8 @@ pub struct Learned {
     pub skills: BTreeSet<String>,
     pub patterns: BTreeSet<String>,
     pub rhythm: Rhythm,
+    /// Earned accessories (AV-115) in unlock order; never removed.
+    pub unlocked: Vec<String>,
 }
 
 /// The rhythm counter (AV-137): local only, never sent anywhere.

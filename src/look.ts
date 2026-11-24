@@ -34,6 +34,8 @@ export type LookStore = {
   /** For a project known only by its folder (the closed shelf): the hashed look plus any override. */
   forCwd: (cwd: string) => Identity;
   accessories: () => readonly string[];
+  /** AV-115: the earned accessories from the snapshot; true when the list changed. Does not call `changed`. */
+  setUnlocked: (ids: readonly string[]) => boolean;
   /** Resolves false when the save failed and the old look came back. */
   set: (s: Session, look: Look | null) => Promise<boolean>;
   load: (looks: Looks) => void;
@@ -46,17 +48,24 @@ export function createLookStore(
   changed: () => void,
 ): LookStore {
   let looks: Looks = {};
+  let offered = pickerAccessories();
   const lookOf = (s: Session) => looks[cwdKey(s.cwd)];
   const load = (next: Looks) => {
     looks = next;
     changed();
   };
   return {
-    identityOf: (s) => resolveLook(baseOf(s), lookOf(s)),
+    identityOf: (s) => resolveLook(baseOf(s), lookOf(s), offered),
     baseOf,
     lookOf,
-    forCwd: (cwd) => resolveLook(identityFor(cwd), looks[cwdKey(cwd)]),
-    accessories: () => pickerAccessories(),
+    forCwd: (cwd) => resolveLook(identityFor(cwd), looks[cwdKey(cwd)], offered),
+    accessories: () => offered,
+    setUnlocked(ids) {
+      const next = pickerAccessories(ids);
+      if (next.join() === offered.join()) return false;
+      offered = next;
+      return true;
+    },
     load,
     set(s, look) {
       const key = cwdKey(s.cwd);

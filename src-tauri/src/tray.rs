@@ -159,7 +159,10 @@ pub fn setup<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start at login", true, autostart_on, None::<&str>)?;
     let version = MenuItem::with_id(app, "version", format!("Peep This {}", env!("CARGO_PKG_VERSION")), false, None::<&str>)?;
     let sponsor = MenuItem::with_id(app, "sponsor", "Sponsor Peep This", true, None::<&str>)?;
-    let about = Submenu::with_items(app, "About", true, &[&version, &sponsor])?;
+    // Honour code (AV-115): checking it unlocks the supporter accessory for good, so it cannot be unchecked.
+    let supported = app.try_state::<Arc<Store>>().is_some_and(|s| s.is_unlocked(crate::earned::SUPPORTER));
+    let supporter = CheckMenuItem::with_id(app, "supporter", "I supported Peep", !supported, supported, None::<&str>)?;
+    let about = Submenu::with_items(app, "About", true, &[&version, &sponsor, &supporter])?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(app, &[&show_hide, &strip, &settings, &learned, &sep()?, &install, &uninstall, &sep()?, &autostart, &about, &sep()?, &quit])?;
@@ -172,6 +175,7 @@ pub fn setup<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     app.manage(VersionNotice { menu: menu.clone(), shown: Mutex::new(false) });
 
     let autostart_item = autostart.clone();
+    let supporter_item = supporter.clone();
     TrayIconBuilder::with_id("main")
         .icon(Image::from_bytes(ICON)?)
         .tooltip("Peep This")
@@ -200,6 +204,13 @@ pub fn setup<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
                 let _ = autostart_item.set_checked(launcher.is_enabled().unwrap_or(false));
             }
             "sponsor" => open_url(SPONSOR_URL),
+            "supporter" => {
+                if let Some(store) = app.try_state::<Arc<Store>>() {
+                    store.unlock_supporter();
+                }
+                let _ = supporter_item.set_checked(true);
+                let _ = supporter_item.set_enabled(false);
+            }
             "quit" => app.exit(0),
             _ => {}
         })

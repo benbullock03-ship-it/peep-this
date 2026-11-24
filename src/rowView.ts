@@ -7,7 +7,7 @@ import { STATES, type Session, type State, type Tip } from "./model";
 import { sayFor } from "./say";
 import { failNote } from "./shells";
 import { isAttention, STATE_LABEL } from "./stateMeta";
-import { TIP_TEXT, tipFor } from "./tip";
+import { TIP_TEXT, tipFor, unlockFor, unlockText } from "./tip";
 
 export type RowView = {
   id: string;
@@ -32,6 +32,8 @@ export type RowView = {
   emote: Emote | null;
   nudge: Nudge | null;
   tip: Tip | null;
+  /** AV-115: an earned accessory on show; takes the tip's slot and its "Got it". */
+  unlock: string | null;
 };
 
 export type IdentityOf = (s: Session) => Identity;
@@ -57,7 +59,7 @@ export async function requestFocus(onFocus: OnFocus, id: string, flash: () => vo
 }
 
 /**
- * `snoozed`: "Not yet" was pressed on this session's first nudge. `clash`: this row's entry from `clashTags`. `dismissed`: the tip "Got it" waved off.
+ * `snoozed`: "Not yet" was pressed on this session's first nudge. `clash`: this row's entry from `clashTags`. `dismissed`: the tip or unlock "Got it" waved off.
  * `setup`: the session's repo has `.peep/setup.md`; undefined when the repo is unknown.
  */
 export function toRowView(
@@ -67,19 +69,22 @@ export function toRowView(
   snoozed = false,
   clash?: ClashTag,
   limit?: LimitWarning | null,
-  dismissed?: Tip,
+  dismissed?: string,
   setup?: boolean,
 ): RowView {
   const state: State = STATES.includes(s.state) ? s.state : "idle";
   const { color, accessory } = identityOf(s);
   const attention = isAttention(state);
   const nudge = nudgeFor(s, state, snoozed);
-  const tip = tipFor(s, state, !!nudge, dismissed);
+  const unlock = unlockFor(s, state, !!nudge, dismissed);
+  const tip = unlock ? null : tipFor(s, state, !!nudge, dismissed);
   const emote = emoteFor(s, state);
-  const sign = nudge || tip || emote ? null : signFor(s, state, setup);
+  const sign = nudge || unlock || tip || emote ? null : signFor(s, state, setup);
   const bubble: Bubble = nudge
     ? { text: nudgeText(nudge, s.contextPct) }
-    : tip
+    : unlock
+      ? { text: unlockText(unlock) }
+      : tip
       ? { text: TIP_TEXT[tip] }
       : clash && emote === "startled"
       ? { text: clashText(clash), bolt: clash.tag }
@@ -103,5 +108,6 @@ export function toRowView(
     emote,
     nudge,
     tip,
+    unlock,
   };
 }

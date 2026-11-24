@@ -29,7 +29,7 @@ From 2026-11-15 Peep This is the widget plus the `peep` skill pack, for new Clau
 - Frameless, always on top, no taskbar entry. Docks to the right edge of the primary monitor on first run, about 360px wide, height fits its rows up to a cap, then scrolls.
 - Draggable by its header. Position and monitor persist across restarts; if the saved monitor is gone, fall back to the default dock.
 - Transparent window (AV-35). The panel is the AV-44 card: square, 2px border in the text colour, hard shadow `rgba(0,0,0,0.45)` offset 6px right and down, no blur. Border and shadow never carry state. The window is larger than the card by the shadow, and docking, clamping and height fit use the card rect, so the shadow may overhang the 12px margin. A window region limits hit testing to card plus shadow, so clicks on the transparent corners reach the window underneath.
-- Tray icon: left click toggles the widget, menu has Show/Hide, Install integration / Uninstall integration, Start at login (checked by default), Quit.
+- Tray icon: left click toggles the widget, menu has Show/Hide, Install integration / Uninstall integration, Start at login (checked by default), About (version, Sponsor Peep This, "I supported Peep" honour toggle that unlocks the supporter accessory and stays ticked, AV-115), Quit.
 - Starts at login.
 
 ### 3.2 Header

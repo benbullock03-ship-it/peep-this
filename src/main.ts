@@ -2,7 +2,7 @@ import "./vendor/peep.js";
 import { renderAccessoryCheck } from "./accessories";
 import { createBanner, type TrayResult } from "./banner";
 import { createClosedShelf } from "./closedShelf";
-import { demoClosed, demoDecide, demoDigest, demoEnd, demoIdentity, demoLimits, demoSnapshot, demoStep, demoTips } from "./demo";
+import { demoClosed, demoDecide, demoDigest, demoEnd, demoIdentity, demoLimits, demoSnapshot, demoStep, demoTips, demoUnlock } from "./demo";
 import { NUDGE_RANGE } from "./emote";
 import { flyWants, pruneDismissed, type Dismissed } from "./flyout";
 import { boxOf, clearFold, painted, playFold, showBeacon, viewportIs, type Box, type FoldGeometry } from "./fold";
@@ -261,8 +261,10 @@ function createHotkeyNotice(openSettings: () => void, name: string) {
 function runDemo() {
   const lim = params.get("limits")?.split(",").map(Number);
   const tip = params.get("tip") as Tip | null;
+  const unlock = params.get("unlock");
   const withLimits = (s: Snapshot, now: number) => {
-    const t = tip ? demoTips(s, tip) : s;
+    const u = unlock ? demoUnlock(s, unlock) : s;
+    const t = tip ? demoTips(u, tip) : u;
     return lim?.length === 2 ? demoLimits(t, lim[0], lim[1], now) : t;
   };
   let snap = withLimits(demoSnapshot(Date.now()), Date.now());
@@ -283,6 +285,7 @@ function runDemo() {
       lookChanged();
     },
   );
+  looks.setUnlocked(snap.unlocked ?? []);
   const render = createList(
     root,
     looks.identityOf,
@@ -591,6 +594,7 @@ async function runLive() {
   function render(snap: Snapshot) {
     lastSnap = snap;
     sessions = snap.sessions;
+    if (looks.setUnlocked(snap.unlocked ?? [])) lookChanged();
     toastIcons(snap.sessions, looks.identityOf);
     renderList(snap.sessions, snap.repos ?? [], snap.rateLimits ?? null, snap.integration);
     renderStrip(snap.sessions);

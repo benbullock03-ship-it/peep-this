@@ -72,6 +72,18 @@ describe("createLookStore", () => {
     expect(changed).toHaveBeenCalled();
   });
 
+  it("wears an earned accessory only once it is unlocked", () => {
+    const cwd = "C:/demo/app";
+    const store = createLookStore((s) => identityFor(s.cwd), async () => ({}), () => {});
+    store.load({ [cwdKey(cwd)]: { accessory: "spotless" } });
+    expect(store.identityOf(session(cwd)).accessory).toBe(identityFor(cwd).accessory);
+    expect(store.setUnlocked(["spotless"])).toBe(true);
+    expect(store.setUnlocked(["spotless"])).toBe(false);
+    expect(store.accessories()).toEqual([...ACCESSORIES, "spotless"]);
+    expect(store.identityOf(session(cwd)).accessory).toBe("spotless");
+    expect(store.forCwd(cwd).accessory).toBe("spotless");
+  });
+
   it("rolls back when the save fails", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = createLookStore((s) => identityFor(s.cwd), () => Promise.reject(new Error("disk")), () => {});

@@ -2,6 +2,7 @@ mod approve;
 mod away;
 mod closed;
 mod cover;
+mod earned;
 mod flyout;
 mod focus;
 mod git;

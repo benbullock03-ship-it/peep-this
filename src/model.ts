@@ -43,6 +43,8 @@ export type Session = {
   clash?: string;
   /** tip.rs: a signal tip waiting to be seen; the row shows it only while idle or done. */
   tip?: Tip;
+  /** AV-115: an accessory this session just earned, on show until a prompt or "Got it". */
+  unlock?: string;
   alive: boolean;
   /** The session file did not parse; the session is kept from its live PID. */
   unparsed?: boolean;
@@ -180,6 +182,8 @@ export type Snapshot = {
   repos?: Repo[];
   /** Ended sessions for the Closed shelf, newest first, kept 8h (AV-80); optional like `repos`. */
   closed?: ClosedSession[];
+  /** Earned accessories in unlock order (AV-115); optional like `repos`. */
+  unlocked?: string[];
 };
 
 /** src-tauri/src/closed.rs `Entry`; colour and accessory come from `cwd` like a live row. */

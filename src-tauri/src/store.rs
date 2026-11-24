@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::away;
 use crate::closed;
+use crate::earned;
 use crate::learned;
 use crate::limit;
 use crate::mood::{self, Mood};
@@ -50,6 +51,8 @@ pub struct Snapshot {
     pub repos: Vec<Repo>,
     /// Ended sessions for the Closed shelf, newest first (AV-80).
     pub closed: Vec<closed::Entry>,
+    /// Earned accessories the peep picker offers (AV-115).
+    pub unlocked: Vec<String>,
 }
 
 struct Inner {
@@ -89,6 +92,7 @@ impl Inner {
             integration: self.integration,
             repos: self.repos.clone(),
             closed: self.closed.clone(),
+            unlocked: self.learned.unlocked.clone(),
         }
     }
 
@@ -190,11 +194,10 @@ impl Store {
     fn mutate(&self, f: impl FnOnce(&mut Inner) -> bool) {
         let (entered, ended) = {
             let mut inner = self.inner.lock().unwrap();
-            if f(&mut inner) | refresh_tips(&mut inner) {
+            if f(&mut inner) | refresh_tips(&mut inner) | refresh_learned(&mut inner) {
                 inner.dirty = true;
                 self.changed.notify_one();
             }
-            refresh_learned(&mut inner);
             (std::mem::take(&mut inner.entered), std::mem::take(&mut inner.ended))
         };
         if !entered.is_empty() {
@@ -369,15 +372,22 @@ impl Store {
     pub fn set_repos(&self, repos: Vec<Repo>, now: u64) {
         self.mutate(|inner| {
             let changed = inner.repos != repos;
-            let closes = linked_closings(&inner.repos, &repos, &inner.sessions);
-            for _ in 0..closes {
+            let closers = linked_closings(&inner.repos, &repos, &inner.sessions);
+            let mut unlocked = false;
+            for id in &closers {
                 inner.learned.rhythm.bump(learned::Habit::TicketClosed, now);
+                if inner.learned.rhythm.tickets.count >= earned::TICKETS_FOR_TEN {
+                    unlocked |= earn(inner, earned::TEN, Some(id));
+                }
             }
-            if closes > 0 {
+            if !closers.is_empty() {
                 save_learned(inner);
             }
+            for r in repos.iter().filter(|r| r.packed) {
+                unlocked |= earn(inner, earned::PACKED, r.sessions.first().map(String::as_str));
+            }
             inner.repos = repos;
-            refresh_moods(inner, now) || changed
+            refresh_moods(inner, now) | changed | unlocked
         });
     }
 
@@ -417,8 +427,21 @@ impl Store {
         save_learned(&inner);
     }
 
+    /// Waves off the bubble's unlock if one is on show, else its tip.
     pub fn dismiss_tip(&self, id: &str) {
-        self.mutate(|inner| inner.sessions.get_mut(id).and_then(|s| s.tip.take()).is_some());
+        self.mutate(|inner| {
+            let Some(s) = inner.sessions.get_mut(id) else { return false };
+            s.unlock.take().is_some() || s.tip.take().is_some()
+        });
+    }
+
+    /// The honour-code supporter accessory (AV-115): no server, no check.
+    pub fn unlock_supporter(&self) {
+        self.mutate(|inner| earn(inner, earned::SUPPORTER, None));
+    }
+
+    pub fn is_unlocked(&self, id: &str) -> bool {
+        self.inner.lock().unwrap().learned.unlocked.iter().any(|u| u == id)
     }
 
     pub fn nudge_pct(&self) -> f64 {
@@ -503,21 +526,42 @@ fn refresh_tips(inner: &mut Inner) -> bool {
 }
 
 /// Records every tip on show, Peep skill running and session's first Pack Up into the learned list, saving when one is new.
-fn refresh_learned(inner: &mut Inner) {
+/// Also takes every raised milestone; true if an accessory unlocked.
+fn refresh_learned(inner: &mut Inner) -> bool {
     let tips: Vec<String> = inner.sessions.values().filter_map(|s| s.tip).map(learned::tip_id).collect();
     let skills: Vec<String> = inner.sessions.values().filter_map(|s| s.skill.clone()).collect();
     let packing: Vec<String> =
         inner.sessions.values().filter(|s| s.skill.as_deref() == Some("packup")).map(|s| s.id.clone()).collect();
     let mut packed = false;
+    let mut unlocked = false;
     for id in packing {
-        if inner.packed_up.insert(id) {
+        if inner.packed_up.insert(id.clone()) {
             inner.learned.rhythm.bump(learned::Habit::PackUp, now_ms());
             packed = true;
+            unlocked |= earn(inner, earned::PACKED, Some(&id));
         }
+    }
+    let raised: Vec<(String, &'static str)> =
+        inner.sessions.values_mut().filter_map(|s| Some((s.id.clone(), s.earned.take()?))).collect();
+    for (id, milestone) in raised {
+        unlocked |= earn(inner, milestone, Some(&id));
     }
     if learned::add(&mut inner.learned.tips, tips) | learned::add(&mut inner.learned.skills, skills) | packed {
         save_learned(inner);
     }
+    unlocked
+}
+
+/// Unlocks `id` once and for good, showing it on `session` when that one is live. True if it was new.
+fn earn(inner: &mut Inner, id: &str, session: Option<&str>) -> bool {
+    if !earned::add(&mut inner.learned.unlocked, id) {
+        return false;
+    }
+    if let Some(s) = session.and_then(|sid| inner.sessions.get_mut(sid)).filter(|s| s.alive) {
+        s.unlock = Some(id.into());
+    }
+    save_learned(inner);
+    true
 }
 
 fn save_learned(inner: &Inner) {
@@ -526,17 +570,19 @@ fn save_learned(inner: &Inner) {
     }
 }
 
-/// New closings in `after` whose ticket a session in that repo was linked to, i.e. closed through `/peep:ticket`.
-fn linked_closings(before: &[Repo], after: &[Repo], sessions: &HashMap<String, Session>) -> usize {
+/// The linked session of each new closing in `after` whose ticket it was linked to, i.e. closed through `/peep:ticket`.
+fn linked_closings(before: &[Repo], after: &[Repo], sessions: &HashMap<String, Session>) -> Vec<String> {
     after
         .iter()
-        .filter(|r| {
-            let Some(c) = &r.last_closed else { return false };
+        .filter_map(|r| {
+            let c = r.last_closed.as_ref()?;
             let was = before.iter().find(|b| b.root == r.root).and_then(|b| b.last_closed.as_ref());
-            was != Some(c)
-                && r.sessions.iter().any(|id| sessions.get(id).and_then(|s| s.ticket.as_ref()).is_some_and(|t| t.id == c.id))
+            if was == Some(c) {
+                return None;
+            }
+            r.sessions.iter().find(|id| sessions.get(*id).and_then(|s| s.ticket.as_ref()).is_some_and(|t| t.id == c.id)).cloned()
         })
-        .count()
+        .collect()
 }
 
 /// Rederives every session's mood; true if any changed.
@@ -725,6 +771,65 @@ mod tests {
         assert_eq!(rhythm().tickets, learned::Count { count: 1, first: Some(8_000) }, "one closing counts once");
         store.set_repos(vec![repo(Some(("AV-2", 10_000)))], 10_000);
         assert_eq!(rhythm().tickets.count, 1, "no session linked to AV-2");
+    }
+
+    #[test]
+    fn each_milestone_unlocks_once_on_the_session_that_earned_it() {
+        let store = Store::new(Box::new(|_| {}));
+        let unlock_of = |id: &str| store.snapshot().sessions.into_iter().find(|s| s.id == id).and_then(|s| s.unlock);
+        let skill = |name: &str, ticket: Option<&str>| Event::Skill {
+            skill: name.into(),
+            ticket: ticket.map(|id| crate::state::TicketLink { id: id.into(), title: None }),
+            steps: vec![],
+            event: Box::new(Event::UserPromptSubmit),
+        };
+        store.ingest(upsert("a", None), 1_000);
+        store.ingest(upsert("b", None), 1_000);
+
+        store.apply("a", skill("packup", None), 2_000);
+        assert_eq!(unlock_of("a").as_deref(), Some(earned::PACKED));
+        store.dismiss_tip("a");
+        assert_eq!(unlock_of("a"), None);
+        store.apply("b", skill("packup", None), 3_000);
+        assert_eq!(unlock_of("b"), None, "once ever, not once per session");
+
+        store.apply("b", skill("ducks", None), 4_000);
+        store.apply("b", Event::TranscriptEarned { id: earned::CLEAR }, 4_100);
+        assert_eq!(unlock_of("b").as_deref(), Some(earned::CLEAR));
+        store.apply("b", Event::UserPromptSubmit, 4_200);
+        store.apply("a", skill("coderot", None), 4_300);
+        store.apply("a", Event::TranscriptEarned { id: earned::SPOTLESS }, 4_400);
+        assert_eq!(unlock_of("a").as_deref(), Some(earned::SPOTLESS));
+
+        let repo = |n: u32, packed: bool| Repo {
+            root: "C:/work/demo".into(),
+            sessions: vec!["a".into(), "b".into()],
+            last_closed: (n > 0).then(|| crate::tickets::Closed { id: format!("AV-{n}"), at: n as u64 }),
+            packed,
+            ..Default::default()
+        };
+        store.set_repos(vec![repo(0, false)], 5_000);
+        for n in 1..=10 {
+            store.apply("b", skill("ticket", Some(&format!("AV-{n}"))), 5_000 + n as u64);
+            store.set_repos(vec![repo(n, false)], 5_000 + n as u64);
+            let ten = store.is_unlocked(earned::TEN);
+            assert_eq!(ten, n == 10, "after {n} closings");
+        }
+        assert_eq!(unlock_of("b").as_deref(), Some(earned::TEN), "on the session linked to the tenth closing");
+
+        store.unlock_supporter();
+        store.unlock_supporter();
+        let unlocked = store.snapshot().unlocked;
+        assert_eq!(unlocked, [earned::PACKED, earned::CLEAR, earned::SPOTLESS, earned::TEN, earned::SUPPORTER]);
+    }
+
+    #[test]
+    fn a_pack_up_in_peep_runs_unlocks_on_a_session_in_that_repo() {
+        let store = Store::new(Box::new(|_| {}));
+        store.ingest(upsert("a", None), 1_000);
+        let repo = Repo { root: "C:/work/demo".into(), sessions: vec!["a".into()], packed: true, ..Default::default() };
+        store.set_repos(vec![repo], 2_000);
+        assert_eq!(store.snapshot().sessions[0].unlock.as_deref(), Some(earned::PACKED));
     }
 
     #[test]
@@ -1084,6 +1189,7 @@ mod tests {
             integration: Integration::Installed,
             repos: vec![],
             closed: vec![],
+            unlocked: vec![],
         };
         let v = serde_json::to_value(snap).unwrap();
         assert_eq!(v["rateLimits"]["fiveHourPct"], 42.0);

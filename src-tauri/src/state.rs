@@ -102,6 +102,9 @@ pub struct Session {
     /// Signal tip on show; the store sets it from `signal`, a prompt or a dismissal clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tip: Option<Tip>,
+    /// Accessory this session just earned (AV-115), on show until a prompt or a dismissal; set by the store.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unlock: Option<String>,
     pub alive: bool,
     /// The session file did not parse; kept from its live PID until a good parse clears it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -143,6 +146,12 @@ pub struct Session {
     /// Raised by `apply`, taken by the store on every mutation.
     #[serde(skip)]
     pub signal: Option<Tip>,
+    /// A milestone `apply` saw (`earned.rs`), taken by the store like `signal`.
+    #[serde(skip)]
+    pub earned: Option<&'static str>,
+    /// The latest Peep skill, kept after `Stop` clears `skill`.
+    #[serde(skip)]
+    pub last_skill: Option<String>,
     #[serde(skip)]
     pub context_tokens: Option<u64>,
     #[serde(skip)]
@@ -294,6 +303,8 @@ pub enum Event {
     Skill { skill: String, ticket: Option<TicketLink>, steps: Vec<String>, event: Box<Event> },
     /// The name in a `peep step: <name>` line of an assistant text block.
     TranscriptStep { name: String },
+    /// A reply line that proves a milestone (`earned::from_reply_line`).
+    TranscriptEarned { id: &'static str },
     /// A finished Bash/PowerShell call that ran the repo setup's test command; `event` is applied as usual afterwards.
     TestRun { passed: bool, event: Box<Event> },
     /// A successful Edit/Write/MultiEdit/NotebookEdit with the file's absolute path; `event` is applied as usual afterwards.
@@ -346,6 +357,7 @@ impl Session {
             clash: None,
             context_pct: None,
             tip: None,
+            unlock: None,
             alive: true,
             unparsed: false,
             ended_at: None,
@@ -362,6 +374,8 @@ impl Session {
             worried_at: None,
             edits: Vec::new(),
             signal: None,
+            earned: None,
+            last_skill: None,
             context_tokens: None,
             cache_ttl_ms: None,
             fails: Vec::new(),
@@ -769,6 +783,10 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
             if from_prompt || ticket.is_some() {
                 s.ticket = ticket;
             }
+            if crate::earned::acts_on_candidate(&skill, s.last_skill.as_deref(), s.next.as_deref()) {
+                s.earned = Some(crate::earned::ARCHITECT);
+            }
+            s.last_skill = Some(skill.clone());
             if s.skill.as_deref() != Some(skill.as_str()) {
                 s.next = None;
                 s.step = (!steps.is_empty()).then_some(0);
@@ -863,6 +881,12 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
             }
             return s;
         }
+        Event::TranscriptEarned { id } => {
+            if s.peep_ran {
+                s.earned = Some(id);
+            }
+            return s;
+        }
         Event::ShellProbe { id, obs } => {
             s.probe_shell(&id, obs, now);
             return s;
@@ -934,6 +958,7 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
         Event::UserPromptSubmit => {
             s.eject();
             s.tip = None;
+            s.unlock = None;
             s.fails.clear();
             s.cold_raised = false;
             s.enter(State::Thinking, "Thinking".into(), now);
@@ -1056,6 +1081,7 @@ pub fn apply(mut s: Session, event: Event, now: u64) -> Session {
         | Event::TranscriptTitle { .. }
         | Event::TranscriptNext { .. }
         | Event::TranscriptStep { .. }
+        | Event::TranscriptEarned { .. }
         | Event::Shell { .. }
         | Event::Skill { .. }
         | Event::TestRun { .. }
@@ -2131,6 +2157,29 @@ mod tests {
         assert_eq!(s.next.as_deref(), Some("/peep:ticket AV-12"), "kept across turns");
         let s = apply(s, skill("packup", None, Event::UserPromptSubmit), T0 + 7);
         assert_eq!(s.next, None, "a new Peep skill run starts clean");
+    }
+
+    #[test]
+    fn milestones_are_raised_for_the_store_and_a_prompt_clears_the_unlock() {
+        let next = |l: &str| Event::TranscriptNext { line: l.into() };
+        let earned = || Event::TranscriptEarned { id: crate::earned::CLEAR };
+        assert_eq!(run(vec![(earned(), T0 + 1)]).earned, None, "no Peep skill has run");
+        let s = run(vec![(skill("ducks", None, Event::UserPromptSubmit), T0 + 1), (earned(), T0 + 2)]);
+        assert_eq!(s.earned, Some(crate::earned::CLEAR));
+
+        let goose = run(vec![
+            (skill("goose", None, Event::UserPromptSubmit), T0 + 1),
+            (next("/peep:qt shallow-store"), T0 + 2),
+            (Event::Stop, T0 + 3),
+        ]);
+        let s = apply(goose.clone(), skill("qt", None, Event::UserPromptSubmit), T0 + 4);
+        assert_eq!(s.earned, Some(crate::earned::ARCHITECT));
+        let s = apply(goose, skill("ticket", None, Event::UserPromptSubmit), T0 + 4);
+        assert_eq!(s.earned, None);
+
+        let mut s = run(vec![(Event::Stop, T0 + 1)]);
+        s.unlock = Some("ten".into());
+        assert_eq!(apply(s, Event::UserPromptSubmit, T0 + 2).unlock, None);
     }
 
     // --- AV-109 signal tips ---

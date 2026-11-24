@@ -1,4 +1,4 @@
-import type { Identity } from "./identity";
+import { EARNED_ACCESSORIES, type Identity } from "./identity";
 import type { Agent, ClosedSession, Digest, LastTool, Mood, PendingApproval, Repo, RepoTicket, Session, Shell, Snapshot, State, Tip } from "./model";
 
 // The six mock agents from the "In a monitor" section of design/peep-this.dc.html.
@@ -418,6 +418,12 @@ export function demoLimits(snap: Snapshot, fiveHourPct: number, sevenDayPct: num
 /** `?demo&tip=<name>`: every session holds the tip; only idle and done rows show it. */
 export function demoTips(snap: Snapshot, tip: Tip): Snapshot {
   return { ...snap, sessions: snap.sessions.map((s) => ({ ...s, tip })) };
+}
+
+/** `?unlock=<id>` or `?unlock=all`: those accessories earned, and the first one's bubble on every row. */
+export function demoUnlock(snap: Snapshot, which: string): Snapshot {
+  const unlocked = which === "all" ? [...EARNED_ACCESSORIES] : [which];
+  return { ...snap, unlocked, sessions: snap.sessions.map((s) => ({ ...s, unlock: unlocked[0] })) };
 }
 
 // Mirrors the design's simulation: one agent changes state per step.

@@ -205,6 +205,7 @@ async function start() {
 
   await listen<Snapshot>("sessions", (e) => {
     sessions = new Map(e.payload.sessions.map((s) => [s.id, s]));
+    looks.setUnlocked(e.payload.unlocked ?? []);
     render();
   });
   await listen<Looks>("peep-looks", (e) => looks.load(e.payload));

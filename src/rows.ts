@@ -9,7 +9,7 @@ import { clashLinks, clashTags, EMOTES, type Emote } from "./emote";
 import { createHousePeep, HOUSE_SIZE_PANEL, houseShown, houseSign, START_CMD } from "./house";
 import { createKids, type KidsRender } from "./kidRows";
 import { limitWarning, type LimitWarning } from "./limits";
-import type { RateLimits, Repo, RepoTicket, RuleOffer, Session, Snapshot, State, Tip, TrailEntry } from "./model";
+import type { RateLimits, Repo, RepoTicket, RuleOffer, Session, Snapshot, State, TrailEntry } from "./model";
 import { MOTION_MS, motionMs, reducedMotion } from "./motion";
 import { requestFocus, toRowView, type IdentityOf, type OnFocus, type RowView } from "./rowView";
 import { createOffers, type AnswerOffer } from "./ruleOffer";
@@ -302,12 +302,13 @@ function updateRow(r: Row, v: RowView) {
     signKeys(r.says[1]);
   }
   if (l.emote !== v.emote) setEmote(r, v.emote);
-  if (l.nudge !== v.nudge || l.tip !== v.tip) {
-    r.el.classList.toggle("is-nudge", !!v.nudge || !!v.tip);
-    r.nudge.hidden = !v.nudge && !v.tip;
+  if (l.nudge !== v.nudge || l.tip !== v.tip || l.unlock !== v.unlock) {
+    const told = !!v.tip || !!v.unlock;
+    r.el.classList.toggle("is-nudge", !!v.nudge || told);
+    r.nudge.hidden = !v.nudge && !told;
     r.nudgePack.hidden = !v.nudge && v.tip !== "crowded";
     r.nudgeLater.hidden = v.nudge !== "first";
-    r.tipOk.hidden = !v.tip;
+    r.tipOk.hidden = !told;
   }
   if (l.floppy !== v.floppy) seat(r, v, l);
   else if (r.face && v.drive && (l.state !== v.state || driveKey(l.drive) !== driveKey(v.drive))) paintDrive(r, v.drive, v.state, l.drive);
@@ -622,8 +623,8 @@ export function createList(
     };
 
   const snoozed = new Set<string>();
-  /** Hides a waved-off tip before the snapshot without it arrives. */
-  const dismissed = new Map<string, Tip>();
+  /** Hides a waved-off tip or unlock before the snapshot without it arrives. */
+  const dismissed = new Map<string, string>();
 
   async function packUp(id: string, b: HTMLButtonElement) {
     const cmd = jumpCommand("packup");
@@ -697,7 +698,8 @@ export function createList(
       return;
     }
     if (target.closest(".tip-ok")) {
-      if (r.session.tip) dismissed.set(r.session.id, r.session.tip);
+      const shown = r.session.unlock || r.session.tip;
+      if (shown) dismissed.set(r.session.id, shown);
       void onDismissTip?.(r.session.id);
       render(current);
       return;
@@ -764,7 +766,7 @@ export function createList(
         r.el.classList.remove("leaving");
       }
       if (s.mood !== "yawn") snoozed.delete(s.id);
-      if (s.tip !== dismissed.get(s.id)) dismissed.delete(s.id);
+      if (s.tip !== dismissed.get(s.id) && s.unlock !== dismissed.get(s.id)) dismissed.delete(s.id);
       const view = toRowView(s, identityOf, now, snoozed.has(s.id), tags.get(s.id), limit, dismissed.get(s.id), r.repo?.setup);
       updateRow(r, view);
       const kids = r.kids(s, view.color, now);

@@ -44,14 +44,14 @@ const SWATCH: Record<(typeof COLORS)[number], string> = {
   green: "#A5DC93",
 };
 
-/** How each AV-114 cosmetic is earned (design/make-it-yours SPEC §02.8); AV-115 adds the counts. */
+/** How each AV-114 cosmetic is earned (design/make-it-yours SPEC §02.8); the rules are in `earned.rs`. */
 const EARN_HOW: Record<string, string> = {
   packed: "first Pack Up",
   clear: "first Ducks with nothing loose",
   ten: "close 10 tickets",
   spotless: "first Coderot with no survivors",
   architect: "first architecture candidate acted on",
-  supporter: "from the sponsor page",
+  supporter: "tick \"I supported Peep\" under About in the tray menu",
 };
 
 const THEME_LABEL: Record<ThemePref, string> = { system: "auto", dark: "dark", light: "light" };
