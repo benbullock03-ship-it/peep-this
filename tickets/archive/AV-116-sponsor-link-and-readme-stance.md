@@ -1,11 +1,13 @@
 ---
 id: AV-116
 title: Sponsor link and README stance
-status: blocked
+status: closed
 reason: owner enables GitHub Sponsors on benbullock03-ship-it (un-deferred by owner 2026-11-24)
 depends: []
 attended: true
 ---
+
+Archived 4 Dec 2026 by owner request (was blocked: owner enables GitHub Sponsors). Status set to closed, the register's owner-confirmed archive status; `archived` is not valid.
 
 # AV-116 — Sponsor link and README stance
 
