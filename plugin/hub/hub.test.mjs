@@ -1,0 +1,72 @@
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { generate } from "./hub.mjs";
+
+const NOW = new Date("2026-12-04T12:00:00Z");
+const daysAgo = (n) => new Date(NOW.getTime() - n * 86400000);
+
+function ticket(dir, name, fm, age = 3) {
+  const f = join(dir, "tickets", name);
+  writeFileSync(f, `---\n${Object.entries(fm).map(([k, v]) => `${k}: ${v}`).join("\n")}\n---\n\n# body\n`);
+  utimesSync(f, daysAgo(age), daysAgo(age));
+}
+
+function fixture(agents) {
+  const root = mkdtempSync(join(tmpdir(), "peep-hub-"));
+  for (const r of ["alpha", "wls"]) mkdirSync(join(root, r, "tickets"), { recursive: true });
+  ticket(join(root, "alpha"), "A-1-one.md", { id: "A-1", title: "First <b>thing</b>", status: "in-progress", depends: "[]", triage: "do" });
+  ticket(join(root, "alpha"), "A-2-two.md", { id: "A-2", title: "Second", status: "todo", depends: "[A-1]" });
+  ticket(join(root, "alpha"), "A-3-three.md", { id: "A-3", title: "Owner thing", status: "todo", depends: "[]", owed: "you" }, 20);
+  ticket(join(root, "alpha"), "A-4-four.md", { id: "A-4", title: "Finished", status: "done", depends: "[]" });
+  ticket(join(root, "alpha"), "A-5-five.md", { id: "A-5", title: "Ready one", status: "todo", depends: "[]" });
+  ticket(join(root, "wls"), "W-1-x.md", { id: "W-1", title: "Secret strategy", status: "todo", depends: "[W-9]", owed: "you" }, 5);
+  mkdirSync(join(root, "home", ".peep"), { recursive: true });
+  if (agents) writeFileSync(join(root, "home", ".peep", "hub-run.json"), JSON.stringify({ agents }));
+  writeFileSync(join(root, "hub.json"), JSON.stringify({
+    out: "out/Tickets.html", home: "home",
+    projects: [
+      { name: "Alpha", repo: "alpha", priority: 1, status: "building" },
+      { name: "Welsh Labour Strategy", repo: "wls", priority: 2, private: true },
+    ],
+  }));
+  return root;
+}
+
+describe("ticket hub generator", () => {
+  it("builds the page and owed.json over two repos", () => {
+    const root = fixture([{ repo: "Alpha", ticket: "A-5", state: "working", lastCommit: "abc123" }]);
+    const { model } = generate(join(root, "hub.json"), NOW);
+    const html = readFileSync(join(root, "out", "Tickets.html"), "utf8");
+    const owed = JSON.parse(readFileSync(join(root, "out", "owed.json"), "utf8"));
+
+    expect(model.projects.map((p) => p.rows.map((r) => r.id))).toEqual([["A-1", "A-2", "A-3", "A-5"], ["W-1"]]);
+    expect(owed.map((o) => [o.id, o.age])).toEqual([["A-3", 20], ["W-1", 5]]);
+    expect(owed[0]).toMatchObject({ repo: "Alpha", anchor: "Tickets.html#t-A-3" });
+    expect(html).toContain("waits on A-1");
+    expect(html).toContain("READY");
+    expect(html).toContain("First &lt;b&gt;thing&lt;/b&gt;");
+    expect(html).toContain("agent on A-5");
+    expect(html).toContain("/peep:hub go A-5");
+    expect(html.match(/class="o old"/g)).toHaveLength(1);
+  });
+
+  it("shows only id, title and status for the private repo", () => {
+    const root = fixture();
+    generate(join(root, "hub.json"), NOW);
+    const html = readFileSync(join(root, "out", "Tickets.html"), "utf8");
+    expect(html).toContain("Jump all 2");
+    const row = html.match(/<div class="t minimal[^>]*data-id="W-1".*?<\/div>/s)[0];
+    expect(row).toContain("Secret strategy");
+    expect(row).not.toMatch(/mkb|waits on|W-9|\d+d</);
+  });
+
+  it("picks one repo and two tickets for an evening, skipping repos with a running agent", () => {
+    const root = fixture();
+    const { model } = generate(join(root, "hub.json"), NOW);
+    expect(model.picks.weekday.map((p) => p.id)).toEqual(["A-1", "A-5"]);
+    const busy = generate(join(fixture([{ repo: "Alpha", ticket: "A-5", state: "working" }]), "hub.json"), NOW).model;
+    expect(busy.picks.weekday).toEqual([]);
+  });
+});

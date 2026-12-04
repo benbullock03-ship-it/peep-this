@@ -1,0 +1,164 @@
+// Ticket hub generator: node plugin/hub/hub.mjs <config.json> [--now <iso>]
+// Reads the repos named in the config and writes one static page plus owed.json beside it. Never writes tickets.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { renderPage } from "./page.mjs";
+
+const CLOSED = new Set(["done", "frozen", "deferred", "withdrawn", "superseded", "complete", "closed", "archived"]);
+const NOT_READY = new Set(["blocked", "held"]);
+const IN_PROGRESS = new Set(["in-progress", "doing", "started"]);
+const SKIP = new Set(["INDEX.md", "RUN-PROMPT.md", "README.md"]);
+const ID = /[A-Z]+-\d+|\d+/g;
+const MARKS = new Set(["do", "park", "drop"]);
+const DAY = 86400000;
+
+export const natural = (a, b) => a.localeCompare(b, "en", { numeric: true });
+
+export function frontmatter(text) {
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return {};
+  const out = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const i = line.indexOf(":");
+    if (i > 0 && /^\w+$/.test(line.slice(0, i))) out[line.slice(0, i)] = line.slice(i + 1).trim().replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+const word = (s) => (s.toLowerCase().replace(/_/g, "-").replace(/^[\s*`]+|[\s*`]+$/g, "").split(/[\s(,]/)[0] ?? "");
+
+function indexStatuses(folder) {
+  const rows = {};
+  const f = join(folder, "INDEX.md");
+  if (!existsSync(f)) return rows;
+  for (const line of readFileSync(f, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\|\s*\[?([A-Z]+-\d+|\d+)\]?.*\|\s*`([^`]+)`[^|]*\|\s*$/);
+    if (m) rows[m[1]] = m[2];
+  }
+  return rows;
+}
+
+function bornDays(file, now) {
+  let born;
+  try {
+    const out = execFileSync("git", ["log", "--diff-filter=A", "--follow", "--format=%as", "--", file], {
+      cwd: dirname(file), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000,
+    }).trim().split(/\s+/).filter(Boolean);
+    if (out.length) born = Date.parse(out.at(-1));
+  } catch {}
+  born ??= statSync(file).mtimeMs;
+  return Math.max(0, Math.floor((now - born) / DAY));
+}
+
+export function readTickets(folder, now) {
+  if (!existsSync(folder)) return [];
+  let fallback;
+  const out = [];
+  for (const name of readdirSync(folder).sort()) {
+    if (!name.endsWith(".md") || SKIP.has(name)) continue;
+    const file = join(folder, name);
+    const text = readFileSync(file, "utf8");
+    const fm = frontmatter(text);
+    const id = fm.id || name.match(/^([A-Z]+-\d+|\d+)/)?.[1];
+    if (!id) continue;
+    let status = fm.status || text.match(/^\*\*Status:\*\*\s*(.+)$/m)?.[1] || "";
+    if (!status) status = (fallback ??= indexStatuses(folder))[id] ?? "";
+    status = word(status.split("#")[0]);
+    let deps = fm.depends || text.match(/^\*\*Blocked by:\*\*\s*(.+)$/m)?.[1] || "";
+    deps = deps.split("#")[0].replace(/\([^)]*\)/g, "").match(ID) ?? [];
+    const heading = text.match(/^#\s+(.+)$/m)?.[1]?.replace(new RegExp(`^${id}\\s*[:\\u2014-]\\s*`), "");
+    out.push({
+      id, status, depends: deps, title: fm.title || heading || id,
+      owedYou: status === "ready-for-human" || fm.owed?.toLowerCase() === "you",
+      triage: MARKS.has(fm.triage) ? fm.triage : "",
+      age: CLOSED.has(status) ? 0 : bornDays(file, now),
+    });
+  }
+  return out;
+}
+
+export function readRun(home) {
+  try {
+    const run = JSON.parse(readFileSync(join(home, ".peep", "hub-run.json"), "utf8"));
+    return Array.isArray(run.agents) ? run.agents : [];
+  } catch {
+    return [];
+  }
+}
+
+export function loadConfig(path) {
+  const file = resolve(path);
+  const cfg = JSON.parse(readFileSync(file, "utf8"));
+  const base = dirname(file);
+  const at = (p) => (isAbsolute(p) ? p : resolve(base, p));
+  return {
+    ...cfg,
+    home: at(cfg.home ?? "."),
+    out: at(cfg.out ?? "Tickets.html"),
+    staleDays: cfg.staleDays ?? 14,
+    slots: { weekday: { repos: 1, tickets: 2 }, saturday: { repos: 3, tickets: 3 }, ...cfg.slots },
+    projects: cfg.projects.map((p) => ({ tickets: "tickets", status: "live", ...p, repo: at(p.repo) })),
+  };
+}
+
+export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home)) {
+  const t0 = now.getTime();
+  const projects = [];
+  for (const [i, p] of [...cfg.projects].sort((a, b) => a.priority - b.priority).entries()) {
+    const all = readTickets(join(p.repo, p.tickets), t0);
+    const open = all.filter((t) => !CLOSED.has(t.status));
+    if (!open.length) continue;
+    const openIds = new Set(open.map((t) => t.id));
+    const minimal = !!p.private;
+    const running = new Map(agents.filter((a) => a.repo === p.name).map((a) => [a.ticket, a]));
+    const rows = open.map((t) => {
+      const waitsOn = t.depends.filter((d) => openIds.has(d));
+      const owed = t.owedYou;
+      return {
+        id: t.id, title: t.title, status: t.status, owed, anchor: `t-${t.id}`, age: t.age, depends: t.depends, triage: t.triage,
+        inProgress: IN_PROGRESS.has(t.status),
+        ready: !NOT_READY.has(t.status) && !waitsOn.length,
+        waitsOn: NOT_READY.has(t.status) && !waitsOn.length ? [t.status] : waitsOn,
+        agent: running.get(t.id)?.state ?? "",
+      };
+    });
+    rows.sort((a, b) => b.inProgress - a.inProgress || natural(a.id, b.id));
+    projects.push({ name: p.name, priority: p.priority, status: p.status, minimal, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
+  }
+  const owed = projects
+    .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor })))
+    .sort((a, b) => b.age - a.age);
+  const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
+  return { generated: now, staleDays: cfg.staleDays, slots: cfg.slots, projects, owed, agents, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
+}
+
+export function picks(projects, slots, busy = new Set()) {
+  const eligible = (p) => p.rows.filter((r) => r.ready && !r.owed && r.triage !== "park" && r.triage !== "drop");
+  const pool = projects.filter((p) => !busy.has(p.name)).map((p) => ({ p, rows: eligible(p) })).filter((x) => x.rows.length);
+  const mk = (x, r) => ({ id: r.id, title: r.title, repo: x.p.name });
+  const wd = pool[0] ? pool[0].rows.slice(0, slots.weekday.tickets).map((r) => mk(pool[0], r)) : [];
+  const sat = pool.slice(0, slots.saturday.repos).flatMap((x) => x.rows.slice(0, 1).map((r) => mk(x, r)));
+  return { weekday: wd, saturday: sat };
+}
+
+export function generate(configPath, now = new Date()) {
+  const cfg = loadConfig(configPath);
+  const model = buildModel(cfg, now);
+  mkdirSync(dirname(cfg.out), { recursive: true });
+  writeFileSync(cfg.out, renderPage(model, now));
+  writeFileSync(
+    join(dirname(cfg.out), "owed.json"),
+    JSON.stringify(model.owed.map((o) => ({ id: o.id, title: o.title, repo: o.repo, age: o.age, anchor: `${cfg.out.split(/[\\/]/).pop()}#${o.anchor}` })), null, 2) + "\n",
+  );
+  return { cfg, model };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (!args[0]) { console.error("usage: node plugin/hub/hub.mjs <config.json> [--now <iso>]"); process.exit(2); }
+  const now = args.includes("--now") ? new Date(args[args.indexOf("--now") + 1]) : new Date();
+  const { cfg, model } = generate(args[0], now);
+  console.log(`${cfg.out}: ${model.projects.reduce((n, p) => n + p.rows.length, 0)} open tickets, ${model.owed.length} owed to you`);
+}
