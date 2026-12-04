@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Peep This - Ticket hub (preview, variant c house style)</title>
+<style>
+@font-face{font-family:'IBM Plex Mono';font-weight:400;src:url(fonts/ibm-plex-mono-latin-400-normal.woff2)}
+@font-face{font-family:'IBM Plex Mono';font-weight:500;src:url(fonts/ibm-plex-mono-latin-500-normal.woff2)}
+.theme{--ps-panel:#1B1921;--ps-panel-2:#262330;--ps-line:rgba(255,255,255,.1);--ps-text:#EDE9F2;--ps-muted:#A49FB0;--ps-accent:#F7D64A;--ps-on-st:#1B1921;--ps-shelf:#4A3D5C;--ps-shelf-top:#6B5A82;--ps-hard:rgba(0,0,0,.45);--st-working:#7FE6FF;--st-waiting:#FFB23E;--st-success:#7DFFA6;--st-error:#FF7A7A;--desk:#0E0D12}
+.theme[data-theme=light]{--ps-panel:#FFFCF6;--ps-panel-2:#F1E9DB;--ps-line:rgba(42,34,51,.16);--ps-text:#2A2233;--ps-muted:#645C70;--ps-accent:#8A5A00;--ps-on-st:#FFFFFF;--ps-shelf:#C9B48E;--ps-shelf-top:#E2D2B0;--ps-hard:rgba(60,40,10,.3);--st-working:#0B7391;--st-waiting:#A85B00;--st-success:#1F7A3D;--st-error:#C22F2F;--desk:#E6DDCD}
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.4 'IBM Plex Mono',monospace}
+.theme{min-height:100vh;background:var(--desk);color:var(--ps-text);padding:20px 24px 40px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+canvas.px{image-rendering:pixelated;display:block}
+canvas{image-rendering:pixelated}
+h3{margin:0;font:500 11px 'IBM Plex Mono';letter-spacing:.08em;text-transform:uppercase;color:var(--ps-muted)}
+.ps{background:var(--ps-panel);border:2px solid var(--ps-text);box-shadow:6px 6px 0 var(--ps-hard)}
+.ps-head{display:flex;align-items:center;gap:10px;padding:8px 14px 8px 16px;border-bottom:2px solid var(--ps-text);background:repeating-linear-gradient(0deg,transparent 0 3px,var(--ps-line) 3px 4px);min-height:42px}
+.ps-title{font:600 14px 'IBM Plex Mono';letter-spacing:.04em;text-transform:uppercase;background:var(--ps-panel);padding:0 8px;margin-left:-4px;white-space:nowrap}
+.ps-title.grow{margin-right:auto}
+.gen{background:var(--ps-panel);padding:0 8px;font-size:11px;color:var(--ps-muted);margin-right:auto;white-space:nowrap}
+.hk{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px 0 6px;border:2px solid var(--ps-muted);background:var(--ps-panel);color:var(--ps-muted);font-size:11px;font-weight:500;letter-spacing:.06em;white-space:nowrap}
+.hk.lit{border-color:var(--st-waiting);background:var(--st-waiting);color:var(--ps-on-st)}
+.hk canvas{width:18px!important;height:auto!important}
+.btn{font:500 11px 'IBM Plex Mono';letter-spacing:.06em;text-transform:uppercase;border:2px solid var(--ps-text);background:var(--ps-panel);color:var(--ps-text);padding:2px 8px;height:28px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--ps-text);color:var(--ps-panel)}
+.row0{padding:14px 18px 8px}
+.shelf{display:flex;align-items:flex-end}
+.hub{position:relative;flex:none;width:60px;display:flex;flex-direction:column;align-items:center}
+.bellb{position:absolute;right:-6px;top:-8px;display:flex;align-items:center;background:var(--ps-panel);border:2px solid var(--ps-text);padding:1px 3px 1px 2px;gap:2px;font-size:11px;font-weight:600;z-index:2}
+.bellb canvas{width:12px!important;height:auto!important}
+.bellb b{color:var(--st-error)}
+.chicks{display:grid;grid-template-columns:repeat(2,minmax(0,150px));flex:none;padding-left:6px;border-left:2px dashed var(--ps-line);margin-left:8px;gap:0 8px}
+.chick{display:flex;flex-direction:column;align-items:center;min-width:0}
+.chick canvas{margin-bottom:-1px}
+.plank{height:6px;background:repeating-linear-gradient(90deg,var(--ps-shelf) 0 8px,var(--ps-shelf-top) 8px 16px);width:100%}
+.lab{display:flex;flex-direction:column;align-items:center;font-size:10px;line-height:1.25;margin-top:5px;max-width:100%;min-width:0}
+.lab b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.lab i{font-style:normal;color:var(--ps-muted)}
+.cap{display:flex;align-items:center;gap:8px;margin:10px 18px 14px;padding:6px 12px;border:2px solid var(--ps-text);font-size:12px;flex-wrap:wrap}
+.cap .name{color:var(--ps-muted);margin-right:auto}
+.cap .chip{font-size:11px;text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--ps-text);padding:0 6px}
+.cap .chip.ok{border-color:var(--st-success);color:var(--st-success)}
+.shelfwrap{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}
+.summary{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--ps-muted);padding-bottom:16px;flex:1;min-width:220px}
+.summary b{color:var(--ps-text);font-weight:600}
+
+/* ticket rows */
+.t{display:grid;grid-template-columns:22px 104px minmax(0,1fr) 96px 48px 150px 96px 50px;gap:0 20px;align-items:center;padding:8px 18px 8px 14px;border-bottom:1px solid var(--ps-line);position:relative;font-size:12px}
+.t:last-child{border-bottom:0}
+.t.colh{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ps-muted);background:var(--ps-panel-2);padding-top:8px;padding-bottom:8px}
+.t .id{font-weight:500;white-space:nowrap}
+.t .ti{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.t .st{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--ps-muted)}
+.t .st.ip{color:var(--st-working);font-weight:500}
+.t .st.ip::before{content:"";display:inline-block;width:6px;height:6px;background:var(--st-working);margin-right:5px}
+.t .ag{text-align:right;color:var(--ps-muted);font-size:11px}
+.t .dp{color:var(--ps-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t .mk canvas{width:18px!important;height:auto!important}
+.t.run{background:color-mix(in srgb,var(--st-working) 12%,transparent)}
+.t.you .id::after{content:" you";font-size:9px;text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--st-waiting);color:var(--st-waiting);padding:0 3px;margin-left:5px;font-weight:600}
+.tg{font-size:10px;text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--ps-line);padding:1px 7px;color:var(--ps-muted);justify-self:start;white-space:nowrap}
+.tg.un{border:1px dashed var(--ps-muted)}
+.tg.do{border:2px solid var(--st-success);color:var(--st-success);font-weight:600}
+.tg.park{border:2px solid var(--st-waiting);color:var(--st-waiting);font-weight:600}
+.tg.drop{border:2px solid var(--st-error);color:var(--st-error);font-weight:600}
+.t.minimal{grid-template-columns:22px 104px minmax(0,1fr) 96px 50px}
+
+/* owed */
+.o{display:grid;grid-template-columns:68px 170px minmax(0,1fr) 64px auto;gap:0 20px;align-items:center;padding:8px 18px 8px 18px;border-bottom:1px solid var(--ps-line);position:relative;font-size:12px}
+.o:last-child{border-bottom:0}
+.o .id{font-weight:500}
+.o .pj{color:var(--ps-muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.o .ti{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.o .age{font-size:11px;color:var(--ps-muted);text-align:right}
+.o.old::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--st-error)}
+.o.old .age{color:var(--st-error);font-weight:600}
+.o.old .age::after{content:" !"}
+.jump{font:500 9px 'IBM Plex Mono';text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--ps-muted);background:transparent;color:var(--ps-muted);padding:1px 5px;min-width:46px;cursor:pointer;white-space:nowrap;justify-self:end}
+.t:hover .jump,.o:hover .jump{border-color:var(--ps-text);color:var(--ps-text)}
+.jump:hover,.jump:focus-visible{background:var(--ps-text);color:var(--ps-panel)!important}
+.jump.copied{background:var(--st-success);color:var(--ps-on-st)!important;border-color:var(--st-success)}
+
+/* project panels */
+details.pj{background:var(--ps-panel);border:2px solid var(--ps-text);box-shadow:6px 6px 0 var(--ps-hard)}
+details.pj>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 14px 8px 16px;background:repeating-linear-gradient(0deg,transparent 0 3px,var(--ps-line) 3px 4px);min-height:42px;flex-wrap:wrap}
+details.pj>summary::-webkit-details-marker{display:none}
+details.pj[open]>summary{border-bottom:2px solid var(--ps-text)}
+.car{background:var(--ps-panel);width:20px;height:20px;border:2px solid var(--ps-text);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;line-height:1;margin-left:-4px;flex:none}
+details.pj[open] .car::before{content:"-"}
+details.pj:not([open]) .car::before{content:"+"}
+.pj-n{font:600 14px 'IBM Plex Mono';letter-spacing:.04em;text-transform:uppercase;background:var(--ps-panel);padding:0 8px;margin-left:-4px}
+.pj-p{background:var(--ps-panel);font-size:10px;color:var(--ps-muted);padding:0 4px;text-transform:uppercase;letter-spacing:.06em}
+.cnt{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.cnt span{display:flex;align-items:center;gap:5px;background:var(--ps-panel);border:2px solid var(--ps-line);font-size:11px;padding:0 9px;height:26px;white-space:nowrap}
+.cnt b{font-weight:600}
+.cnt .ip b{color:var(--st-working)}
+.cnt .ow{border-color:var(--st-waiting)}
+.cnt .ow b{color:var(--st-waiting)}
+.cnt .un b{color:var(--ps-muted)}
+.cnt .z{opacity:.5}
+.cnt .mk canvas{width:14px!important;height:auto!important}
+.bar{display:flex;height:6px;margin:0}
+.bar i{display:block;height:100%}
+.bar .a{background:var(--st-working)}.bar .b{background:var(--ps-shelf-top)}.bar .c{background:var(--ps-line)}
+.legend{font-size:11px;color:var(--ps-muted)}
+.note{font-size:11px;color:var(--ps-muted);padding:10px 18px;border-top:1px solid var(--ps-line)}
+.ctl{display:flex;gap:8px;align-items:center}
+
+@media (max-width:760px){
+  .theme{padding:14px 12px 32px}
+  .ps-head{flex-wrap:wrap}
+  .gen{margin-right:0;order:5;width:100%;padding:0 8px}
+  .t{grid-template-columns:18px auto minmax(0,1fr) auto;grid-template-areas:"mk id st tg" ". ti ti ti" ". ag dp jp";gap:3px 10px;padding:10px 14px 10px 10px}
+  .t .jump{grid-area:jp}
+  .t.colh{display:none}
+  .t .mk{grid-area:mk}.t .id{grid-area:id}.t .st{grid-area:st}.t .tg{grid-area:tg}
+  .t .ti{grid-area:ti;white-space:normal}
+  .t .ag{grid-area:ag;text-align:left}.t .dp{grid-area:dp}
+  .t.minimal{grid-template-areas:"mk id st jp" ". ti ti ti";grid-template-columns:18px auto 1fr auto}
+  .o{grid-template-columns:64px minmax(0,1fr) auto auto;grid-template-areas:"id pj age j" "ti ti ti ti";gap:2px 8px}
+  .o .id{grid-area:id}.o .pj{grid-area:pj}.o .age{grid-area:age}.o .ti{grid-area:ti;white-space:normal}.o .jump{grid-area:j}
+  .cnt{margin-left:0;width:100%}
+  .chicks{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ctl{flex-wrap:wrap}
+  .shelf{flex-wrap:wrap}
+  .shelf .summary{margin-left:0!important;width:100%;margin-top:10px}
+  .shelfwrap{gap:8px}
+  .summary{padding-bottom:0}
+}
+</style></head>
+<body>
+<div class="theme" id="root">
+<div class="wrap">
+  <div class="ps" id="head"></div>
+  <div class="shelfwrap" id="shelfwrap"></div>
+  <div class="ps" id="owed"></div>
+  <div class="ctl"><h3 style="margin-right:auto">Projects, priority order</h3><button class="btn" id="exp">Expand all</button><button class="btn" id="col">Collapse all</button></div>
+  <div id="projects" style="display:flex;flex-direction:column;gap:18px"></div>
+</div>
+</div>
+<script src="peep.js"></script><script src="chick.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const theme = q.get('theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+const root = document.getElementById('root'); root.dataset.theme = theme;
+const hk = (lit, n) => `<span class="hk ${lit?'lit':''}"><canvas data-px="hawk" data-lit="${lit?1:0}" data-s="2"></canvas>${lit?'HAWK '+n:'HAWK'}</span>`;
+const chick = (c, pose, s=2) => `<canvas data-px="chick" data-pose="${pose}" data-color="${c}" data-style="egg" data-s="${s}"></canvas>`;
+
+// [id, title, status, age days, depends, triage ('' = untriaged)]; ages and triage marks are dummy except owed ages
+const P = [
+ ['TIM','Targetted Investment Map',1,'building',[
+  ['TIM-29','Speaker window synced to projector','todo',21,'TIM-28',''],
+  ['TIM-30','Place profile PDF and CSV export','todo',21,'TIM-25','do'],
+  ['TIM-31','Installable PWA and offline fallbacks','todo',19,'TIM-24',''],
+  ['TIM-32','Methods page, construct labels and context panels','todo',19,'TIM-13, TIM-19',''],
+  ['TIM-33','Design polish and full shoot matrix','todo',17,'TIM-27, TIM-28, TIM-29, TIM-30, TIM-31, TIM-32',''],
+  ['TIM-34','Gated deploy to Cloudflare Pages','todo',17,'TIM-33','park'],
+  ['TIM-35','Fill the TIM-16 time series (BRES back years, claimant count for GB, APS)','todo',12,'TIM-16',''],
+  ['TIM-36','v1 ship list, short scene headlines and a briefing picker','todo',6,'TIM-28','do']]],
+ ['Hawk','Hawk',2,'building',[
+  ['HK-17','High means the site must change; filtered sources; action-first page','in-progress',9,'HK-16','do'],
+  ['HK-11','Owner: edit the datamap.cymru Interest profile, Rules card and Tracked datasets','todo',14,'HK-02','','you'],
+  ['HK-12','Upcoming list (next 14 days)','todo',14,'HK-07',''],
+  ['HK-13','Add datamap.uk, pollmapuk, Siambr and Welsh Labour Strategy as Projects','todo',14,'HK-11',''],
+  ['HK-14','Office-holder register from People change Findings','todo',14,'HK-06','park'],
+  ['HK-18','The refresh loop on datamap.cymru (first full loop)','todo',8,'HK-17',''],
+  ['HK-19','Daily site health and a weekly accuracy sample','todo',8,'HK-17',''],
+  ['HK-20','Hawk line in /hub, stale-project score, Sunday review page','todo',8,'HK-17',''],
+  ['HK-21','Split /hub into a generic /peep:hub and a vault config','todo',5,'HK-20',''],
+  ['HK-22','Factual copy auto-push behind guardrails','todo',5,'HK-14, HK-18, HK-20','']]],
+ ['WLS','Welsh Labour Strategy',3,'live',[
+  ['WL-133','Owner: check intern rules before any pitch','in-progress',4,'','','you']],'minimal'],
+ ['cymru','datamap.cymru',4,'live',[
+  ['W-103','Register the nightly refresh task and confirm two unattended nights','in-progress',11,'',''],
+  ['W-105','Merge senedd-level and release','in-progress',7,'','do']]],
+ ['uk','datamapuk',5,'live',[
+  ['D-197','Phase D: depth - the depth standard, publisher-printed back series and current-edition refreshes','in-progress',26,'D-194',''],
+  ['S-302','Explained refresh on Task Scheduler, in its own worktree, with release-day retries','in-progress',13,'S-301',''],
+  ['S-316','PAGES_DEPLOY_HOOK set, and Cloudflare bot settings decided','in-progress',1,'','','you'],
+  ['S-318','Triage the nightly verifier failures','in-progress',10,'S-288','do'],
+  ['D-200','OHID Fingertips at ICB (area type 221): the indicators D-115 did not build','todo',30,'S-78','park'],
+  ['D-201','Census 2021 remaining breadth: Nomis percentages, small-area age bands, density, 2024 seat census','todo',30,'D-158',''],
+  ['D-202','24 metrics the verifier knows but the local DB has never held','todo',22,'S-318','do'],
+  ['S-317','/map phase 3: motion, classed choropleth and GB framing (awaiting owner rulings)','todo',0,'S-280','','you'],
+  ['S-320','Owner: rule on the PHS palliative-care edition that drops 2010/11 to 2015/16','todo',0,'S-318','','you']]],
+ ['Siambr','Siambr',6,'live',[
+  ['T-70','Set GITHUB_TOKEN on the siambr-sync-trigger Worker','todo',1,'','','you']]],
+ ['AV','agentview widget',7,'live',[
+  ['AV-153','Goose topic reference and kb say concepts, not areas','todo',17,'AV-146',''],
+  ['AV-155','Focus fallback must not treat any Windows Terminal window as the session\'s','todo',15,'','drop'],
+  ['AV-156','Peep ticket hub: generator and Peep-styled page for every open ticket','todo',0,'',''],
+  ['AV-157','/peep:hub with a vault config, opening the ticket hub before work','todo',0,'AV-156',''],
+  ['AV-158','One skill set: peep:ticket, peep:shoot and peep:packup replace the user-level copies','todo',0,'AV-157',''],
+  ['AV-159','Hub agents flag clashes with peep:tweet','todo',0,'AV-157',''],
+  ['AV-162','Widget hub view: chicks, owed bell, hawk mark, Jump to /peep:hub','todo',0,'AV-156, AV-157, AV-161','']]],
+ ['LT','lift this',8,'building',[
+  ['LT-36','Owner device checks and reviews','open',16,'','','you']]],
+ ['PM','pollmapuk',9,'building',[
+  ['43','After the stopped-wordings ruling: pooling case, election-page trend, leader ratings','todo',9,'42, 11','']]],
+];
+// [ticket id, repo label, colour, pose] dummy running agents
+const RUN = {'D-202':['datamapuk','lavender','working'], 'AV-156':['Peep','pink','done']};
+const OWED = [['LT-36','lift this','Owner device checks and reviews',16],['WL-133','Welsh Labour Strategy','Owner: check intern rules before any pitch',4],['T-70','Siambr','Set GITHUB_TOKEN on the siambr-sync-trigger Worker',1],['S-316','datamapuk','PAGES_DEPLOY_HOOK set, and Cloudflare bot settings decided',1],['HK-11','Hawk','Owner: edit the datamap.cymru Interest profile, Rules card and Tracked datasets',0],['S-317','datamapuk','/map phase 3: motion, classed choropleth and GB framing (awaiting owner rulings)',0],['S-320','datamapuk','Owner: rule on the PHS palliative-care edition that drops 2010/11 to 2015/16',0]];
+const total = P.reduce((n,p)=>n+p[4].length,0), ip = P.reduce((n,p)=>n+p[4].filter(t=>t[2]==='in-progress').length,0);
+const untr = P.filter(p=>!p[5]).reduce((n,p)=>n+p[4].filter(t=>!t[5]).length,0);
+
+document.getElementById('head').innerHTML = `<div class="ps-head"><span class="ps-title">Peep This &middot; Ticket hub</span><span class="gen">generated 04 Dec 2026 16:47</span>${hk(true,2)}</div>
+<div class="row0"><div class="shelf"><div class="hub"><span class="bellb"><canvas data-px="bell" data-s="1"></canvas><b>${OWED.length}</b></span><peep-bot size="48" state="working" color="yellow" hover="off"></peep-bot><div class="plank"></div><div class="lab"><b>hub</b><i>&nbsp;</i></div></div>
+<div class="chicks">${Object.entries(RUN).map(([id,[r,c,pose]])=>`<div class="chick"><canvas data-px="chick" data-pose="${pose}" data-color="${c}" data-style="egg" data-s="2"></canvas><div class="plank"></div><div class="lab"><b>${r}</b><i>${id}</i></div></div>`).join('')}</div>
+<div class="summary" style="margin-left:18px;align-self:center;padding:0"><span><b>${total}</b> open</span><span><b>${ip}</b> in progress</span><span><b>${OWED.length}</b> owed to you</span><span><b>${untr}</b> untriaged</span></div></div></div>
+<div class="cap"><span class="name">hub</span><span>2 agents running, Peep AV-156 is done</span><span class="chip ok" style="margin-left:auto">done</span></div>`;
+
+const st = s => `<span class="st ${s==='in-progress'?'ip':''}">${s==='in-progress'?'in progress':s}</span>`;
+const tg = t => t ? `<span class="tg ${t}">${t}</span>` : `<span class="tg un">untriaged</span>`;
+const mark = id => RUN[id] ? `<span class="mk" title="${RUN[id][0]} agent on ${id}">${chick(RUN[id][1], RUN[id][2], 1)}</span>` : '<span class="mk"></span>';
+
+document.getElementById('owed').innerHTML = `<div class="ps-head"><span class="ps-title grow">Owed to you</span><span class="legend" style="background:var(--ps-panel);padding:0 8px">oldest first &middot; flagged after 14 days</span></div>
+${OWED.map(o=>`<div class="o ${o[3]>14?'old':''}" data-cmd="/peep:hub go ${o[0]}"><span class="id">${o[0]}</span><span class="pj">${o[1]}</span><span class="ti">${o[2]}</span><span class="age">${o[3]}d</span>${jump(o[0])}</div>`).join('')}`;
+
+function jump(id){ const c=`/peep:hub go ${id}`; return `<button class="jump" data-cmd="${c}" title="Copy ${c} and focus the hub session" aria-label="Jump: copy ${c}">Jump</button>`; }
+document.getElementById('projects').innerHTML = P.map(([k,name,pri,status,rows,min],i)=>{
+  const n = rows.length, nip = rows.filter(r=>r[2]==='in-progress').length, ow = rows.filter(r=>r[6]==='you').length, un = rows.filter(r=>!r[5]).length;
+  const sorted = [...rows].sort((a,b)=>(b[2]==='in-progress')-(a[2]==='in-progress'));
+  const counts = `<div class="cnt"><span><b>${n}</b> open</span><span class="ip ${nip?'':'z'}"><b>${nip}</b> in progress</span><span class="${ow?'ow':'z'}"><b>${ow}</b> owed</span>${min?'':`<span class="un"><b>${un}</b> untriaged</span>`}${rows.some(r=>RUN[r[0]])?`<span class="mk">${chick('lavender','working',1)}</span>`:''}</div>`;
+  const colh = min ? `<div class="t colh minimal"><span></span><span>id</span><span>title</span><span>status</span><span></span></div>` : `<div class="t colh"><span></span><span>id</span><span>title</span><span>status</span><span style="text-align:right">age</span><span>depends</span><span>triage</span><span></span></div>`;
+  const body = sorted.map(r=> min
+    ? `<div class="t minimal ${r[6]||''}">${mark(r[0])}<span class="id">${r[0]}</span><span class="ti" title="${r[1]}">${r[1]}</span>${st(r[2])}${jump(r[0])}</div>`
+    : `<div class="t ${RUN[r[0]]?'run':''} ${r[6]||''}">${mark(r[0])}<span class="id">${r[0]}</span><span class="ti" title="${r[1]}">${r[1]}</span>${st(r[2])}<span class="ag">${r[3]}d</span><span class="dp" title="${r[4]}">${r[4]||'-'}</span>${tg(r[5])}${jump(r[0])}</div>`).join('');
+  return `<details class="pj" ${i<3?'open':''}><summary><span class="car"></span><span class="pj-n">${name}</span><span class="pj-p">P${pri} &middot; ${status}</span>${counts}</summary>${colh}${body}${min?'<div class="note">Welsh Labour Strategy rows show id, title and status only.</div>':''}</details>`;
+}).join('');
+
+document.addEventListener('click',e=>{ const b=e.target.closest('.jump'); if(!b) return; try{navigator.clipboard.writeText(b.dataset.cmd)}catch(err){} b.classList.add('copied'); b.textContent='Copied'; setTimeout(()=>{b.classList.remove('copied'); b.textContent='Jump'},1200); });
+const all = open => document.querySelectorAll('details.pj').forEach(d=>d.open=open);
+document.getElementById('exp').onclick = ()=>all(true); document.getElementById('col').onclick = ()=>all(false);
+PX.mount();
+</script></body></html>

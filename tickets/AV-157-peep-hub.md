@@ -13,6 +13,7 @@ depends: [AV-156]
 - [ ] Config file in the vault: projects and paths, priorities, budget slots, TickTick format, repo rules (Welsh Labour Strategy never leaves the machine)
 - [ ] Before working: regenerate the ticket hub (AV-156), open it in the browser, then ask in chat which tickets to run with the next ready ones recommended
 - [ ] Writes `.peep/hub-run.json` in the vault while agents run (per agent: repo, ticket, state working / done / red / needs you, last commit) and clears it at close-out; read by the ticket hub and the widget (AV-162)
+- [ ] `/peep:hub triage apply <id>=do|park|drop ...`: writes the marks the ticket hub page copied (AV-156) into each repo's tickets, same rules as vault SB-11
 - [ ] An eval case in `npm run evals` (AV-154) for its fixed output lines
 - [ ] The vault's `/hub` becomes a one-line pointer to `/peep:hub`
 
