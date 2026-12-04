@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>C - Shelf: hub and chicks share one plank, bell badge on the peep, hawk as a title-bar chip</title>
+<style>
+@font-face{font-family:'IBM Plex Mono';font-weight:400;src:url(../fonts/ibm-plex-mono-latin-400-normal.woff2)}
+@font-face{font-family:'IBM Plex Mono';font-weight:500;src:url(../fonts/ibm-plex-mono-latin-500-normal.woff2)}
+.theme{--ps-panel:#1B1921;--ps-panel-2:#262330;--ps-line:rgba(255,255,255,.1);--ps-text:#EDE9F2;--ps-muted:#A49FB0;--ps-accent:#F7D64A;--ps-on-st:#1B1921;--ps-shelf:#4A3D5C;--ps-shelf-top:#6B5A82;--ps-hard:rgba(0,0,0,.45);--st-working:#7FE6FF;--st-waiting:#FFB23E;--st-success:#7DFFA6;--st-error:#FF7A7A;--desk:#0E0D12}
+.theme[data-theme=light]{--ps-panel:#FFFCF6;--ps-panel-2:#F1E9DB;--ps-line:rgba(42,34,51,.16);--ps-text:#2A2233;--ps-muted:#645C70;--ps-accent:#8A5A00;--ps-on-st:#FFFFFF;--ps-shelf:#C9B48E;--ps-shelf-top:#E2D2B0;--ps-hard:rgba(60,40,10,.3);--st-working:#0B7391;--st-waiting:#A85B00;--st-success:#1F7A3D;--st-error:#C22F2F;--desk:#E6DDCD}
+*{box-sizing:border-box}
+body{margin:0;display:flex;font:13px/1.4 'IBM Plex Mono',monospace}
+.theme{flex:1;background:var(--desk);color:var(--ps-text);padding:20px 24px 28px;display:flex;flex-direction:column;gap:16px;align-items:flex-start;min-width:420px}
+h3{margin:0;font:500 11px 'IBM Plex Mono';letter-spacing:.08em;text-transform:uppercase;color:var(--ps-muted)}
+canvas.px{image-rendering:pixelated;display:block}
+.ps{width:354px;background:var(--ps-panel);border:2px solid var(--ps-text);box-shadow:6px 6px 0 var(--ps-hard)}
+.ps-head{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border-bottom:2px solid var(--ps-text);background:repeating-linear-gradient(0deg,transparent 0 3px,var(--ps-line) 3px 4px)}
+.ps-title{font:600 14px 'IBM Plex Mono';letter-spacing:.04em;text-transform:uppercase;background:var(--ps-panel);padding:0 8px;margin-left:-4px;margin-right:auto}
+.hk{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px 0 6px;border:2px solid var(--ps-muted);background:var(--ps-panel);color:var(--ps-muted);font-size:11px;font-weight:500;letter-spacing:.06em}
+.hk.lit{border-color:var(--st-waiting);background:var(--st-waiting);color:var(--ps-on-st)}
+.hk canvas{width:18px!important;height:auto!important}
+.row{padding:10px 14px 6px;border-bottom:1px solid var(--ps-line)}
+.shelf{display:flex;align-items:flex-end;gap:0}
+.hub{position:relative;flex:none;width:60px;display:flex;flex-direction:column;align-items:center}
+.bellb{position:absolute;right:-2px;top:-8px;display:flex;align-items:center;background:var(--ps-panel);border:2px solid var(--ps-text);padding:1px 3px 1px 2px;gap:2px;font-size:11px;font-weight:600;z-index:2}
+.bellb canvas{width:12px!important;height:auto!important}
+.bellb b{color:var(--st-error)}
+.chicks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1;min-width:0;padding-left:6px;border-left:2px dashed var(--ps-line);margin-left:4px}
+.chick{display:flex;flex-direction:column;align-items:center;min-width:0}
+.chick canvas{margin-bottom:-1px}
+.lab{display:flex;flex-direction:column;align-items:center;font-size:10px;line-height:1.25;margin-top:5px;max-width:100%;min-width:0}
+.lab b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.lab i{font-style:normal;color:var(--ps-muted)}
+.chick.att .lab i{color:var(--st);font-weight:500}
+.plank{height:6px;background:repeating-linear-gradient(90deg,var(--ps-shelf) 0 8px,var(--ps-shelf-top) 8px 16px)}
+.cap{display:flex;align-items:center;gap:8px;margin-top:8px;padding:3px 8px;border:2px solid var(--ps-text);font-size:12px}
+.att .cap{background:var(--st);color:var(--ps-on-st);border-color:var(--st);font-weight:500}
+.cap .name{color:var(--ps-muted);margin-right:auto}
+.att .cap .name{color:inherit;opacity:.75}
+.cap .chip{font-size:11px;text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--st);color:var(--st);padding:0 6px}
+.att .cap .chip{border-color:var(--ps-on-st);color:var(--ps-on-st)}
+.pop{position:relative;width:354px;background:var(--ps-panel);border:2px solid var(--ps-text);box-shadow:6px 6px 0 var(--ps-hard);margin-left:0}
+.pop::before{content:"";position:absolute;left:22px;top:-8px;width:10px;height:10px;background:var(--ps-panel);border-left:2px solid var(--ps-text);border-top:2px solid var(--ps-text);transform:rotate(45deg)}
+.pop.r::before{left:auto;right:26px}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 12px 6px 14px;border-bottom:1px solid var(--ps-line);position:relative}
+.it:last-child{border-bottom:0}
+.it b{font-weight:500;font-size:12px}
+.it span.s{display:block;color:var(--ps-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.age{font-size:11px;color:var(--ps-muted);text-align:right}
+.it.old::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--st-error)}
+.it.old .age{color:var(--st-error);font-weight:600}
+.it.old .age::after{content:" !";}
+.jumpbar{display:flex;gap:6px;align-items:center}
+.jump{font-size:10px;text-transform:uppercase;letter-spacing:.06em;border:2px solid var(--ps-text);padding:0 5px}
+.hawkline{padding:8px 12px;font-size:11px;white-space:nowrap}
+.hawkline.off{color:var(--ps-muted)}
+.sheet{display:flex;background:var(--ps-panel);border:2px solid var(--ps-text);padding:8px 14px;width:354px;justify-content:space-between}
+.sheet div{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;color:var(--ps-muted)}
+.sp{height:10px}
+</style></head>
+<body>
+<div class="theme" data-theme="dark" id="dark"></div>
+<div class="theme" data-theme="light" id="light"></div>
+<script src="../peep.js"></script><script src="../chick.js"></script>
+<script>
+const C = {d:['datamapuk','S-317','lavender'], h:['Hawk','HK-18','blue'], t:['TIM','TIM-36','green']};
+const chick = (k, pose, say) => { const [r,t,c] = C[k]; return {r,t,c,pose,say}; };
+const ROWS = [
+  {state:'working', chip:'working', say:'3 agents running', chicks:[chick('d','working'),chick('h','working'),chick('t','working')]},
+  {state:'success', chip:'done', say:'S-317 is done', chicks:[chick('d','done'),chick('h','working'),chick('t','working')]},
+  {state:'working', chip:'working', say:'HK-18 checks are red', chicks:[chick('d','working'),chick('h','worried'),chick('t','working')]},
+  {state:'waiting', chip:'needs you', att:'waiting', say:'TIM-36 needs you', chicks:[chick('d','working'),chick('h','working'),chick('t','waving')]},
+];
+const ATT = {worried:'error', waving:'waiting'};
+const bellb = n => `<span class="bellb"><canvas data-px="bell" data-s="1"></canvas><b>${n}</b></span>`;
+const row = r => `<div class="row ${r.att?'att':''}" style="--st:var(--st-${r.att||r.state})">
+  <div class="shelf"><div class="hub">${bellb(4)}<peep-bot size="48" state="${r.state}" color="yellow" hover="off"></peep-bot><div class="plank" style="width:100%"></div><div class="lab"><b>hub</b><i>&nbsp;</i></div></div>
+  <div class="chicks">${r.chicks.map(c=>`<div class="chick ${ATT[c.pose]?'att':''}" style="--st:var(--st-${ATT[c.pose]||'working'})"><canvas data-px="chick" data-pose="${c.pose}" data-color="${c.c}" data-style="egg" data-s="2"></canvas><div class="plank" style="width:100%"></div><div class="lab"><b>${c.r}</b><i>${c.t}</i></div></div>`).join('')}</div></div>
+  <div class="cap"><span class="name">hub</span><span>${r.say}</span><span class="chip" style="margin-left:auto">${r.chip}</span></div></div>`;
+const OWED = [['17d','datamapuk S-298','Sign off CSV schema',1],['9d','TIM TIM-31','Pick the basemap',0],['4d','Hawk HK-12','Review auto-push rule',0],['1d','Siambr SB-10','Peep ticket hub decisions',0]];
+const hk = (lit, n) => `<span class="hk ${lit?'lit':''}"><canvas data-px="hawk" data-lit="${lit?1:0}" data-s="2"></canvas>${lit?'HAWK '+n:'HAWK'}</span>`;
+const head = lit => `<div class="ps-head"><span class="ps-title">Peep This</span>${hk(lit,2)}</div>`;
+const build = id => { document.getElementById(id).innerHTML = `
+<h3>Widget, hub view</h3>
+<div class="ps">${head(true)}${ROWS.map(row).join('')}</div>
+<h3>Chick poses</h3>
+<div class="sheet">${['working','done','worried','waving'].map(p=>`<div><canvas data-px="chick" data-pose="${p}" data-color="pink" data-style="egg" data-s="3"></canvas>${p}</div>`).join('')}</div>
+<h3>Owed bell flyout, oldest first (hangs off the peep badge)</h3>
+<div class="pop">${OWED.map(o=>`<div class="it ${o[3]?'old':''}"><div><b>${o[1]}</b><span class="s">${o[2]}</span></div><div class="jumpbar"><span class="age">${o[0]}</span><span class="jump">Jump</span></div></div>`).join('')}</div>
+<div class="sp"></div>
+<h3>Hawk chip lit, with its flyout line</h3>
+<div class="ps" style="width:auto;min-width:354px">${head(true)}<div style="height:0"></div></div>
+<div class="pop r"><div class="hawkline">2 Highs, last run 07:30, 1 auto push today</div></div>
+<div class="sp"></div>
+<h3>Hawk chip unlit</h3>
+<div class="ps" style="width:auto;min-width:354px">${head(false)}</div>`; };
+build('dark'); build('light'); PX.mount();
+</script></body></html>

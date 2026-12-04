@@ -1,8 +1,7 @@
 ---
 id: AV-161
 title: Three pixel options for chicks, owed bell and hawk mark
-status: todo
-owed: you
+status: done
 depends: [AV-160]
 ---
 
@@ -22,3 +21,7 @@ Served from `.peep/sneak/hub-view/` (gitignored; `node plugin/skills/sneak/scrip
 - c, Shelf: egg-capped chicks share one plank with the hub peep, caption bar below; bell and count as a badge on the hub peep; hawk as a "HAWK 2" title-bar chip, filled when lit. `shots/c-dark.png`, `shots/c-light.png`
 
 **Done when:** the owner's pick is recorded (owed: you after the shots exist).
+
+## Pick
+
+Owner, 4 Dec 2026: **c, Shelf.** Kept as `design/hub-view/` (`c/index.html` with its `chick.js`, `peep.js`, `fonts/` and the two c shots); a and b deleted. AV-162 builds from it.
