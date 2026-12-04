@@ -1,0 +1,5 @@
+{
+  "out": "Tickets.html",
+  "home": "..",
+  "projects": [{ "name": "Fixture", "repo": "..", "tickets": "tickets", "priority": 1, "status": "building", "indexCmd": "none" }]
+}

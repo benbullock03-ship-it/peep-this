@@ -1,0 +1,72 @@
+---
+name: hub
+description: "Hub: run several repos from one session. Report project status, work a day's tasks, start named tickets with one agent per repo, triage open tickets, and open the ticket hub page. Use when the user runs /peep:hub, /peep:hub run, /peep:hub go <ids or project>, /peep:hub triage apply <id>=do|park|drop ..., or asks for the status of all projects."
+argument-hint: "[status] | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
+steps: [config, report, spawn, close]
+---
+
+# /peep:hub
+
+The session you run it from holds only config; each repo's work is done by an agent in that repo. "F§1" cites `${CLAUDE_PLUGIN_ROOT}/references/formats.md`. Runs without a repo setup (no self-setup). **As each step starts, before its first tool call, print `peep step: <name>` on a line of its own.** Steps: reading config is `config`; status or the ticket hub is `report`; briefing agents is `spawn`; the close-out is `close`. `triage apply` has `config` only.
+
+## 0. Config (step `config`)
+
+1. Read `.peep/hub.json` in the current folder. Missing: reply `peep hub: no .peep/hub.json here.` and stop. Shape, with an example in `${CLAUDE_PLUGIN_ROOT}/hub/hub.config.example.json`:
+   - Relative paths resolve against the folder holding `hub.json`.
+   - `out`: where the ticket hub page goes; `home`: folder holding `.peep/hub-run.json`.
+   - `slots`: `weekday` (`repos`, `tickets`) and `saturday`; defaults 1 repo and 2 tickets, 3 repos.
+   - per project: `name`, `repo`, `tickets` (folder, default `tickets`), `priority`, `status` (`live`, `building`), `private`, `indexCmd` (`hand` or none = no command), `fastCheck`, `fullCheck`.
+   - `ticktick`: `{ "title": "<Project>: <issue>", "details": "only the /peep:hub prompt" }`, and `rules`: extra lines for named repos.
+2. Projects with `private: true` never leave the machine: their tickets go to no outside service, artifact, web tool or task app beyond a task title and ticket id, and their report rows hold id, status and commit hash only.
+
+## 1. status (default)
+
+No agents; cheap reads. Step `report`.
+
+1. Regenerate the ticket hub: `node ${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs .peep/hub.json`.
+2. Per project in priority order: branch and dirty count (`git -C <repo> status --short`, `rev-parse --abbrev-ref HEAD`), last commit, open and next ready ticket from the generated model. Report one table, then Needs you (owed to you, oldest first; the page lists them), then Drift (dirty trees, repo missing).
+3. Suggested next: 3 ready picks, the page's Next up for today's slot. Then ask what to start.
+
+## 2. run [day] and go <project or ids>
+
+1. `run`: gather that day's undone tasks from the task app named in `ticktick` (default today). Sort each Agent (repo work with a ticket), Owner (needs a passphrase, token, dashboard or phone: list exact steps in time order), Blocked. Show one short table, then carry on unless something is irreversible. `go`: a project name means its next ready ticket; a ticket id is found by globbing `<ID>-*.md` under each project's tickets folder; ids run in the order given.
+2. **Before spawning** (step `report`): regenerate the ticket hub as in 1.1 and open it in the browser (`start "" "<out>"` on Windows, `open` on macOS). Then ask in chat which tickets to run, the next ready ones recommended first. Skip this ask when the ids were named.
+3. Step `spawn`. One general-purpose agent per repo on `model: sonnet`, all repos in parallel, in the background. Tickets in one repo run in series inside that repo's agent; never two agents in one repo. Size the run to the slot (weekday: `slots.weekday`; Saturday: `slots.saturday`); a bigger ask from the owner overrides it.
+4. Write `<home>/.peep/hub-run.json` with Write: `{ "agents": [{ "repo": "<name>", "ticket": "<id>", "state": "working", "lastCommit": "" }] }`. State is `working`, `done`, `red` or `needs you`. Update it (Write) as each agent reports, with its last commit hash; the ticket hub and the widget read it.
+5. Each brief holds:
+   - The repo path, its tickets folder and the ticket ids in order.
+   - "To update the INDEX run `<indexCmd>`" (`hand`: edit the row by hand; none: no INDEX).
+   - "Read the repo's CLAUDE.md, then follow the `ticket` skill for each ticket: read it and its dependencies, build, run `<fastCheck>` after each ticket (a red fast check stops that ticket), set status, update the INDEX, one commit per ticket with only its hunks. Check branch and `git status` first: another session's uncommitted work is never staged."
+   - "No push, deploy, release or secret handling. Never ask the owner to paste a secret into chat. If a step needs the owner, stop there and report the exact command for them to run with `!`."
+   - Private projects: "Nothing from this repo goes to any outside service, artifact, web tool or task app beyond a task title and ticket id."
+   - "Report under 15 lines: ticket, status, commit hash, checks run and result, owner steps left."
+6. While agents run, tell the owner their Owner steps. When one is done, resume the waiting agent with SendMessage; never start a new one. Keep the owner informed from facts: an agent quiet for a while gets a SendMessage for a short status; a watched CI run is read live (`gh run view`) before anything is said; never describe progress you have not asked about or seen. A report that says checks were not rerun, ran before its last fixes, or are red but "not mine": reply at once asking for the rerun and a per-leg split (caused by this run vs already failing).
+
+## 3. Close out (step `close`)
+
+After every agent has reported:
+
+1. Run each touched repo's `fullCheck` once, report it as a per-leg split (caused by this run vs already failing), and only then ask about a push. Never push without a yes.
+2. Results table: task, done / blocked / owner step left, commit, check result. State a failed check plainly with its decisive line.
+3. Task app: complete only tasks that are done and verified. Title format `<Project>: <issue>`; details only the prompt to run (`/peep:hub go <id>`), plus any owner command above it.
+4. Clear the run file: write `{ "agents": [] }` to `<home>/.peep/hub-run.json`. Regenerate the ticket hub.
+5. End with a handoff under 25 lines (`/peep:packup`).
+
+## 4. triage apply <id>=do|park|drop ...
+
+The ticket hub page copies this line; the page never writes files. Step `config` only.
+
+1. Run `node ${CLAUDE_PLUGIN_ROOT}/hub/triage.mjs .peep/hub.json <the pairs>`. It writes `triage:` into each ticket's frontmatter; park also sets status `deferred` and `reason: Parked by the owner, <date>`; drop sets `withdrawn` and moves the ticket to the repo's `archive/` when it has one. Do leaves it open. Skipped pairs print to stderr; report them.
+2. For each repo touched: run its `indexCmd` (`hand`: edit the INDEX row), then one commit `hub: triage <n> marks` staging only those ticket files and the index. Never `git add -A`.
+3. Regenerate the ticket hub.
+
+Fixed output as plain lines (no code fence), nothing before the header:
+
+```
+peep hub: triage applied <n> (do <a>, park <b>, drop <c>)
+<id> <mark>      one line per applied ticket
+skipped: <pair>: <why>      only when something was skipped
+next: /peep:hub go <do ids in the order given>
+```
+
+With no `do` marks the last line is `next: clear to proceed`. A private project's ticket line holds id and mark only.

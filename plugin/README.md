@@ -31,6 +31,8 @@ Labels come from `design/skill-pack/FLOPPY-SPEC.md` (owner rulings 2026-11-15) a
 | `bigpeep` | `/peep:bigpeep` | Big Peep | `bigpeep` | AV-90 |
 | `tweet` | `/peep:tweet` | Tweet Tweet | `tweet` | AV-91 |
 
+`hub` (`/peep:hub`, AV-157) runs several repos from one session and has no floppy yet (churn rule). It reads `.peep/hub.json` (example: `hub/hub.config.example.json`). `node plugin/hub/hub.mjs <config>` builds the ticket hub page and `owed.json` (AV-156); `hub/triage.mjs` applies the page's triage marks.
+
 Goose makes report pages under `.peep/graph/`: `/peep:goose` (code map), `/peep:goose health` (hot spots, biggest files, untested areas, stale tickets, pattern cards; it also writes the `candidates.json` the Learned list reads) and `/peep:goose <topic>`. It took over the health and pattern report from Ducks (AV-120).
 
 ## Preamble (AV-117)

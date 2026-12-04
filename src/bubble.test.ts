@@ -5,9 +5,9 @@ import { bubbleFor, bubbleLine, FLOPPIES, nextStep, signFor } from "./bubble";
 import type { Session } from "./model";
 import { toRowView } from "./rowView";
 
-it("FLOPPIES names every folder under plugin/skills/", () => {
+it("FLOPPIES names every folder under plugin/skills/ except hub (no art yet, AV-131 churn rule)", () => {
   const dirs: { name: string; isDirectory(): boolean }[] = readdirSync(new URL("../plugin/skills", import.meta.url), { withFileTypes: true });
-  const folders = dirs.filter((d) => d.isDirectory()).map((d) => d.name);
+  const folders = dirs.filter((d) => d.isDirectory() && d.name !== "hub").map((d) => d.name);
   expect(Object.keys(FLOPPIES).sort()).toEqual(folders.sort());
 });
 

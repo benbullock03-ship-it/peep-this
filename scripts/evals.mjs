@@ -121,6 +121,20 @@ const cases = [
       ["board not committed", ({ dir }) => !git(dir, "ls-files").includes("tweets.md")],
     ],
   },
+  {
+    skill: "hub-triage",
+    prompt: "/peep:hub triage apply FX-02=park FX-03=do",
+    checks: [
+      ...stepsSaid("config"),
+      replyLine("header line", /^peep hub: triage applied 2 \(do 1, park 1, drop 0\)$/),
+      replyLine("park line", /^FX-02 park$/),
+      replyLine("do line", /^FX-03 do$/),
+      ["last line is the go command", ({ reply }) => lastLine(reply) === "next: /peep:hub go FX-03"],
+      ["park frontmatter", ({ dir }) => /^status: deferred$/m.test(read(dir, "tickets/FX-02-config.md") ?? "") && /^triage: park$/m.test(read(dir, "tickets/FX-02-config.md") ?? "")],
+      ["do frontmatter", ({ dir }) => /^triage: do$/m.test(read(dir, "tickets/FX-03-greeter.md") ?? "")],
+      committed("hub: triage 2 marks"),
+    ],
+  },
 ];
 
 function run(c) {

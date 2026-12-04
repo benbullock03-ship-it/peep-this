@@ -40,7 +40,7 @@ it("orders the tray Core then Extras, six shown and the rest behind +N", () => {
 });
 
 it("TRAY names every folder under plugin/skills/ except the hook-only ones", () => {
-  const HOOK_ONLY = ["tweet"];
+  const HOOK_ONLY = ["tweet", "hub"];
   const dirs: { name: string; isDirectory(): boolean }[] = readdirSync(new URL("../plugin/skills", import.meta.url), { withFileTypes: true });
   const folders = dirs.filter((d) => d.isDirectory() && !HOOK_ONLY.includes(d.name)).map((d) => d.name);
   expect(TRAY.map((f) => f.skill).sort()).toEqual(folders.sort());
