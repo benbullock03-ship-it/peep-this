@@ -83,10 +83,15 @@ pub fn resolve(
     hint: Option<&str>,
 ) -> Option<WindowInfo> {
     own_window(table, windows, pid, hint).or_else(|| {
-        windows
+        let wt: Vec<&WindowInfo> = windows
             .iter()
-            .find(|w| table.get(&w.pid).is_some_and(|e| e.exe.eq_ignore_ascii_case("WindowsTerminal.exe")))
-            .cloned()
+            .filter(|w| table.get(&w.pid).is_some_and(|e| e.exe.eq_ignore_ascii_case("WindowsTerminal.exe")))
+            .collect();
+        let titled = hint
+            .map(str::to_lowercase)
+            .filter(|h| !h.is_empty())
+            .and_then(|h| wt.iter().find(|w| w.title.to_lowercase().contains(&h)).copied());
+        titled.or(wt.first().copied()).cloned()
     })
 }
 
@@ -461,6 +466,15 @@ mod tests {
         t.insert(70, p(50, "WindowsTerminal.exe", None));
         let wins = [w(1, 50, "Desktop"), w(3, 70, "Command Prompt")];
         assert_eq!(resolve(&t, &wins, 10, None).unwrap().hwnd, 3);
+    }
+
+    #[test]
+    fn focus_fallback_prefers_the_terminal_titled_with_the_project() {
+        let mut t = HashMap::from([(10, p(20, "claude.exe", None)), (20, p(50, "cmd.exe", None)), (50, p(1, "explorer.exe", None))]);
+        t.insert(70, p(50, "WindowsTerminal.exe", None));
+        let wins = [w(3, 70, "Other session"), w(4, 70, "demo - claude")];
+        assert_eq!(resolve(&t, &wins, 10, Some("demo")).unwrap().hwnd, 4);
+        assert_eq!(resolve(&t, &wins, 10, Some("nomatch")).unwrap().hwnd, 3);
     }
 
     #[test]
