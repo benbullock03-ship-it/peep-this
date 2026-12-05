@@ -81,5 +81,5 @@ test("topic slice keeps only the named areas and their links", () => {
   const full = { areas: [{ id: "a", col: 0, row: 0 }, { id: "b", col: 1, row: 0 }, { id: "c", col: 2, row: 0 }], edges: [["a", "b"], ["b", "c"]] };
   const s = sliceOf(full, ["a", "b"]);
   expect(s.edges).toEqual([["a", "b"]]);
-  expect(s.note).toBe("2 of 3 areas.");
+  expect(s.note).toBe("2 of 3 concepts.");
 });

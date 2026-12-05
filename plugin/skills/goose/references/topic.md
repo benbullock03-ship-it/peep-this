@@ -14,7 +14,7 @@ Read `.peep/graph/graph.json` (run `report.mjs map .` first if it is missing or 
 
 ```
 { "question": "<the owner's question, as asked>",
-  "asked": "asked by the owner · answered from <n> files in <m> areas",
+  "asked": "asked by the owner · answered from <n> files in <m> concepts",
   "short": "...",
   "answer": [ { "h": "1 · ..." }, { "p": "..." } ],
   "files": [ { "path": "...", "why": "<a few words>" } ],
@@ -22,4 +22,4 @@ Read `.peep/graph/graph.json` (run `report.mjs map .` first if it is missing or 
   "foot": ["answered from the code at <short commit>; it may be stale after that"] }
 ```
 
-`slice.ids` names the areas the answer drew on; `report.mjs` lays out their side map and writes "n of m areas." Then `report.mjs topic . --data <file>` and open the page.
+`slice.ids` names the concepts the answer drew on; `report.mjs` lays out their side map and writes "n of m concepts." Then `report.mjs topic . --data <file>` and open the page.

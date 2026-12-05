@@ -104,7 +104,7 @@ export function sliceOf(full, ids) {
   const names = keep.map((a) => a.id);
   const edges = full.edges.filter(([a, b]) => names.includes(a) && names.includes(b));
   const at = layoutAreas(names, edges);
-  return { areas: keep.map((a) => ({ ...a, col: at[a.id][0], row: at[a.id][1] })), edges, note: `${keep.length} of ${full.areas.length} areas.` };
+  return { areas: keep.map((a) => ({ ...a, col: at[a.id][0], row: at[a.id][1] })), edges, note: `${keep.length} of ${full.areas.length} concepts.` };
 }
 
 // The groups the model names into concepts.json (SKILL.md step `name`).

@@ -31,7 +31,7 @@ Say what the report will cover, at most 4 lines, and wait for the owner's yes (a
 
 - map: the engine, the concepts (named, or to be named this run), whether sessions are shown.
 - health: the four groups, the look-back (`30 days`; stale tickets use the setup's `stale.days`), the depth (recommendation cards, with a fresh-read sweep).
-- topic: the question as you read it, and which areas and files you will read.
+- topic: the question as you read it, and which concepts and files you will read.
 
 On a yes, build the report per its reference. Every page is one file in `.peep/graph/` with fonts and art inlined and no network; the three pages link to each other as tabs. Generated: if `.gitignore` lacks `.peep/graph/`, say so rather than editing it.
 
