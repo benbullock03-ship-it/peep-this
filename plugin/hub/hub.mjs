@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { agentBoard, checkLog, doneThisWeek, ghGate, ownerCommands, progressExcerpt, readReports, staleProgress } from "./extras.mjs";
 import { renderPage } from "./page.mjs";
 
 const CLOSED = new Set(["done", "frozen", "deferred", "withdrawn", "superseded", "complete", "closed", "archived"]);
@@ -69,9 +70,12 @@ export function readTickets(folder, now) {
     let deps = fm.depends || text.match(/^\*\*Blocked by:\*\*\s*(.+)$/m)?.[1] || "";
     deps = deps.split("#")[0].replace(/\([^)]*\)/g, "").match(ID) ?? [];
     const heading = text.match(/^#\s+(.+)$/m)?.[1]?.replace(new RegExp(`^${id}\\s*[:\\u2014-]\\s*`), "");
+    const owedYou = status === "ready-for-human" || ["you", "owner"].includes(fm.owed?.toLowerCase());
     out.push({
       id, status, depends: deps, title: fm.title || heading || id,
-      owedYou: status === "ready-for-human" || ["you", "owner"].includes(fm.owed?.toLowerCase()),
+      owedYou, mtime: statSync(file).mtimeMs,
+      progress: IN_PROGRESS.has(status) ? progressExcerpt(text) : [],
+      commands: owedYou ? ownerCommands(text) : [],
       triage: MARKS.has(fm.triage) ? fm.triage : "",
       age: CLOSED.has(status) ? 0 : bornDays(file, now),
     });
@@ -104,9 +108,12 @@ export function loadConfig(path) {
   };
 }
 
-export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home)) {
+export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io = {}) {
   const t0 = now.getTime();
   const projects = [];
+  const gates = [];
+  const doneWeek = [];
+  const progress = [];
   for (const [i, p] of [...cfg.projects].sort((a, b) => a.priority - b.priority).entries()) {
     const all = readTickets(join(p.repo, p.tickets), t0);
     const open = all.filter((t) => !CLOSED.has(t.status));
@@ -123,16 +130,33 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home)) {
         ready: !NOT_READY.has(t.status) && !waitsOn.length,
         waitsOn: NOT_READY.has(t.status) && !waitsOn.length ? [t.status] : waitsOn,
         agent: running.get(t.id)?.state ?? "",
+        commands: minimal ? [] : t.commands,
       };
     });
     rows.sort((a, b) => b.inProgress - a.inProgress || natural(a.id, b.id));
+    if (!minimal) {
+      for (const t of open.filter((x) => x.progress.length)) {
+        progress.push({ id: t.id, title: t.title, repo: p.name, lines: t.progress, stale: staleProgress(t.mtime, t0), days: Math.max(0, Math.floor((t0 - t.mtime) / DAY)) });
+      }
+    }
+    const known = new Map(all.map((t) => [t.id, t]));
+    const done = doneThisWeek(p.repo, t0, known).map((d) => (minimal ? { ...d, hashes: [], title: known.get(d.id)?.title ?? "" } : d));
+    for (const d of done) doneWeek.push({ ...d, repo: p.name });
+    if (!minimal) {
+      gates.push({
+        repo: p.name, fast: checkLog(p.repo, "check-fast"), full: checkLog(p.repo, "check-full"),
+        gh: !io.gh || /^hawk$/i.test(p.name) ? null : io.gh(p.repo),
+      });
+    }
     projects.push({ name: p.name, priority: p.priority, status: p.status, minimal, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
   }
   const owed = projects
-    .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor })))
+    .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands })))
     .sort((a, b) => b.age - a.age);
   const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
-  return { generated: now, staleDays: cfg.staleDays, maxConcurrent: cfg.maxConcurrent, slots: cfg.slots, projects, owed, agents, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
+  const privateRepos = new Set(cfg.projects.filter((p) => p.private).map((p) => p.name));
+  const board = agentBoard(agents, readReports(join(cfg.home, cfg.vault?.runs ?? "Runs", "agents")), cfg.maxConcurrent, privateRepos);
+  return { generated: now, staleDays: cfg.staleDays, maxConcurrent: cfg.maxConcurrent, slots: cfg.slots, projects, owed, agents, board, gates, progress, doneWeek, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
 }
 
 export function picks(projects, slots, busy = new Set()) {
@@ -144,11 +168,12 @@ export function picks(projects, slots, busy = new Set()) {
   return { weekday: wd, saturday: sat };
 }
 
-export function generate(configPath, now = new Date()) {
+export function generate(configPath, now = new Date(), io = {}) {
   const cfg = loadConfig(configPath);
-  const model = buildModel(cfg, now);
+  const model = buildModel(cfg, now, undefined, io);
   mkdirSync(dirname(cfg.out), { recursive: true });
   writeFileSync(cfg.out, renderPage(model, now));
+  writeFileSync(cfg.out.replace(/\.html?$/, "") + ".stamp.js", `window.PEEP_STAMP=${JSON.stringify(now.toISOString())};\n`);
   writeFileSync(
     join(dirname(cfg.out), "owed.json"),
     JSON.stringify(model.owed.map((o) => ({ id: o.id, title: o.title, repo: o.repo, age: o.age, anchor: `${cfg.out.split(/[\\/]/).pop()}#${o.anchor}` })), null, 2) + "\n",
@@ -160,6 +185,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2);
   if (!args[0]) { console.error("usage: node plugin/hub/hub.mjs <config.json> [--now <iso>]"); process.exit(2); }
   const now = args.includes("--now") ? new Date(args[args.indexOf("--now") + 1]) : new Date();
-  const { cfg, model } = generate(args[0], now);
+  const { cfg, model } = generate(args[0], now, { gh: ghGate });
   console.log(`${cfg.out}: ${model.projects.reduce((n, p) => n + p.rows.length, 0)} open tickets, ${model.owed.length} owed to you`);
 }

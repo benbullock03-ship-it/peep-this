@@ -55,7 +55,7 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     const jump = t.closest(".jump");
-    if (jump) return copy(jump.dataset.cmd, jump, "Jump");
+    if (jump) return copy(jump.dataset.cmd, jump, jump.classList.contains("cp") ? jump.dataset.label ?? "Copy" : "Jump");
     const cp = t.closest("[data-copy]");
     if (cp) return copy(cp.closest(".bar2").dataset.cmd, cp, "Copy");
     const nb = t.closest(".nu > .btn");
@@ -122,6 +122,12 @@
       if (!r.hidden) any++;
     }
     for (const o of $$(".o")) { o.hidden = !show(o, false) || on("untriaged"); }
+    const side = (el) => (!text || el.dataset.text.includes(text)) && (!repo || el.dataset.repo === repo) && !on("owed") && !on("untriaged") && !on("ready");
+    for (const el of $$(".ar,.gr,.pg,.dn")) el.hidden = !side(el);
+    for (const sec of $$("#agents,#gates,#progress,#done")) {
+      const kids = $$(".ar,.gr,.pg,.dn", sec);
+      sec.hidden = kids.length > 0 && kids.every((k) => k.hidden);
+    }
     for (const d of $$("details.pj")) {
       const n = $$(".t:not(.colh):not([hidden])", d).length;
       d.hidden = !n;
@@ -158,6 +164,38 @@
       if (r) copy($(".jump", r).dataset.cmd, $(".jump", r), "Jump");
     }
   });
+
+  $$(".rise,details.pj").forEach((el, i) => el.style.setProperty("--i", i));
+
+  const KEY = "peep-hub-state";
+  function save() {
+    const pressed = $$('.chipb[aria-pressed="true"]:not([data-slot])').map((b) => b.dataset.chip ? `c:${b.dataset.chip}` : `r:${b.dataset.repo}`);
+    sessionStorage.setItem(KEY, JSON.stringify({ theme: root.dataset.theme, q: $("#q").value, pressed, open: $$("details.pj[open]").map((d) => d.dataset.repo), y: scrollY }));
+  }
+  try {
+    const s = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    sessionStorage.removeItem(KEY);
+    if (s) {
+      root.dataset.theme = s.theme;
+      $("#q").value = s.q;
+      for (const b of $$(".chipb:not([data-slot])")) b.setAttribute("aria-pressed", s.pressed.includes(b.dataset.chip ? `c:${b.dataset.chip}` : `r:${b.dataset.repo}`));
+      for (const d of $$("details.pj")) d.open = s.open.includes(d.dataset.repo);
+      root.classList.add("restored");
+      filter();
+      scrollTo(0, s.y);
+    }
+  } catch {}
+
+  // file:// pages cannot fetch, so the generator writes <page>.stamp.js and a script tag re-reads it.
+  const stampUrl = location.pathname.replace(/\.html?$/, "") + ".stamp.js";
+  setInterval(() => {
+    if (document.hidden || !stampUrl.endsWith(".stamp.js")) return;
+    const s = document.createElement("script");
+    s.src = `${stampUrl}?t=${Date.now()}`;
+    s.onload = () => { if (window.PEEP_STAMP && window.PEEP_STAMP !== D.stamp) { save(); location.reload(); } s.remove(); };
+    s.onerror = () => s.remove();
+    document.head.append(s);
+  }, 15000);
 
   if (window.PX) PX.mount();
 })();
