@@ -13,6 +13,10 @@ The repo root's `.claude-plugin/marketplace.json` lists this folder. Locally, us
 
 Remove: `claude plugin uninstall peep@peep-this`, then `claude plugin marketplace remove peep-this`. Check: `claude plugin validate .` and `claude plugin validate plugin`.
 
+## Private marketplace (AV-177)
+
+`private-marketplace/.claude-plugin/marketplace.json` lists the plugin from a git URL pinned by `sha`, for a private marketplace repo (copy the file to that repo's `.claude-plugin/`). Bump the pin with `git rev-parse HEAD` after a change you want released, edit `sha`, and run `npm run validate`. `HARNESS-REVIEW.md` is the checklist to re-test the hooks and `/goal` on each new model generation.
+
 ## Skills and floppy labels
 
 Labels come from `design/skill-pack/FLOPPY-SPEC.md` (owner rulings 2026-11-15) and `design/skill-pack-2/SPEC.md`. Each skill's ticket copies its label into its `SKILL.md` frontmatter. Tweet has a floppy that seats on the plank but no tray cell.

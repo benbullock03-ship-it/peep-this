@@ -12,6 +12,7 @@
     "test:watch": "vitest --exclude \"src-tauri/**\"",
     "tickets": "node scripts/ticket-index.mjs",
     "evals": "node scripts/evals.mjs",
+    "validate": "claude plugin validate . && claude plugin validate plugin && claude plugin validate private-marketplace",
     "capture":"node scripts/capture.mjs"
   },
   "dependencies": {

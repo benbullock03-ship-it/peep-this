@@ -1,0 +1,18 @@
+{
+  "name": "peep-private",
+  "description": "Peep This plugin pinned to one commit, for a private git marketplace.",
+  "owner": { "name": "Peep This" },
+  "plugins": [
+    {
+      "name": "peep",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/benbullock03-ship-it/peep-this.git",
+        "path": "plugin",
+        "sha": "36b08d0ce9b64e6e511e5c2295d3cefd1b019570"
+      },
+      "description": "Peep This skill pack and hooks, pinned by sha.",
+      "category": "productivity"
+    }
+  ]
+}

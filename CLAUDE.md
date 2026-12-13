@@ -20,6 +20,7 @@ Run from the repo root (Git Bash or PowerShell).
 | Full run | `npm run build && npm test && (cd src-tauri && cargo test)` |
 | Regenerate ticket index | `npm run tickets` (writes `tickets/INDEX.md`) |
 | Skill evals (after any edit under `plugin/skills/`) | `npm run evals`; one: `npm run evals -- --case ducks`. Headless Haiku runs on a fixture repo (`plugin/evals/fixtures/`), about $0.1 list price; `claude plugin eval` can't run here (no Windows sandbox for the Bash grant) |
+| Plugin and marketplace manifests (after any edit to `plugin/`, `.claude-plugin/` or `private-marketplace/`) | `npm run validate` (needs the `claude` CLI) |
 | Release build | `npm run tauri build`. Never publish without an explicit yes |
 
 First `cargo` build takes ~5 min; later ones are incremental.
