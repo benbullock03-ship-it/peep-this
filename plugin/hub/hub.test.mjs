@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { generate } from "./hub.mjs";
+import { generate, picks } from "./hub.mjs";
 
 const NOW = new Date("2026-12-04T12:00:00Z");
 const daysAgo = (n) => new Date(NOW.getTime() - n * 86400000);
@@ -68,5 +68,17 @@ describe("ticket hub generator", () => {
     expect(model.picks.weekday.map((p) => p.id)).toEqual(["A-1", "A-5"]);
     const busy = generate(join(fixture([{ repo: "Alpha", ticket: "A-5", state: "working" }]), "hub.json"), NOW).model;
     expect(busy.picks.weekday).toEqual([]);
+  });
+
+  it("sizes picks from numeric slots across repos, and reads owed: owner", () => {
+    const row = (id) => ({ id, ready: true, owed: false, triage: "" });
+    const projects = ["A", "B", "C", "D"].map((n) => ({ name: n, rows: [row(n + "-1"), row(n + "-2"), row(n + "-3")] }));
+    const p = picks(projects, { weekday: { repos: 3, tickets: 2 }, saturday: { repos: 9, tickets: 3 } });
+    expect(p.weekday.map((x) => x.id)).toEqual(["A-1", "A-2", "B-1", "B-2", "C-1", "C-2"]);
+    expect(p.saturday.map((x) => x.id)).toEqual(["A-1", "B-1", "C-1", "D-1"]);
+    const root = fixture();
+    ticket(join(root, "alpha"), "A-6-six.md", { id: "A-6", title: "Owner step", status: "todo", depends: "[]", owed: "owner" });
+    const { model } = generate(join(root, "hub.json"), NOW);
+    expect(model.owed.map((o) => o.id)).toContain("A-6");
   });
 });

@@ -50,6 +50,12 @@ test("ticket and bigpeep review their own diff, advisory, against REVIEW.md (AV-
   }
 });
 
+test("owner steps become tickets with owed: you (AV-173)", () => {
+  expect(hub).toMatch(/`owed: you`[^\n]*"Owed to you" is the one list/);
+  expect(hub).toContain("weekday 3 repos, Saturday 9");
+  expect(read("./skills/ticket/references/work.md")).toMatch(/`owed: you`[^\n]*"Owed to you" is the one list/);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

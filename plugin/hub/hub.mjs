@@ -71,7 +71,7 @@ export function readTickets(folder, now) {
     const heading = text.match(/^#\s+(.+)$/m)?.[1]?.replace(new RegExp(`^${id}\\s*[:\\u2014-]\\s*`), "");
     out.push({
       id, status, depends: deps, title: fm.title || heading || id,
-      owedYou: status === "ready-for-human" || fm.owed?.toLowerCase() === "you",
+      owedYou: status === "ready-for-human" || ["you", "owner"].includes(fm.owed?.toLowerCase()),
       triage: MARKS.has(fm.triage) ? fm.triage : "",
       age: CLOSED.has(status) ? 0 : bornDays(file, now),
     });
@@ -138,7 +138,7 @@ export function picks(projects, slots, busy = new Set()) {
   const eligible = (p) => p.rows.filter((r) => r.ready && !r.owed && r.triage !== "park" && r.triage !== "drop");
   const pool = projects.filter((p) => !busy.has(p.name)).map((p) => ({ p, rows: eligible(p) })).filter((x) => x.rows.length);
   const mk = (x, r) => ({ id: r.id, title: r.title, repo: x.p.name });
-  const wd = pool[0] ? pool[0].rows.slice(0, slots.weekday.tickets).map((r) => mk(pool[0], r)) : [];
+  const wd = pool.slice(0, slots.weekday.repos).flatMap((x) => x.rows.slice(0, slots.weekday.tickets).map((r) => mk(x, r)));
   const sat = pool.slice(0, slots.saturday.repos).flatMap((x) => x.rows.slice(0, 1).map((r) => mk(x, r)));
   return { weekday: wd, saturday: sat };
 }
