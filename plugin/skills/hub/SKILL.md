@@ -15,7 +15,7 @@ The session you run it from holds only config; each repo's work is done by an ag
 1. Read `.peep/hub.json` in the current folder. Missing: reply `peep hub: no .peep/hub.json here.` and stop. Shape, with an example in `${CLAUDE_PLUGIN_ROOT}/hub/hub.config.example.json`:
    - Relative paths resolve against the folder holding `hub.json`.
    - `out`: where the ticket hub page goes; `home`: folder holding `.peep/hub-run.json`.
-   - `auto`: true makes `/peep:hub` with no arguments run `go-all`.
+   - `auto`: true makes `/peep:hub` with no arguments run `go-all`, and `go-all` runs in all mode (section 5).
    - `caps`: `{ "maxTurns": 150, "minutes": 90 }`, the defaults, given to every agent in an unattended run (`go-all`); attended `go` runs get none.
    - `overnight`: `{ "enabled": true, "until": "22:30" }`, section 6.
    - `vault`: `{ "canvas", "distilled", "refresh", "runs" }`, the second brain's close-out targets (section 3, step 4).
@@ -58,7 +58,7 @@ After every agent has reported. An agent whose hand-back never arrived is read f
 1. Run each touched repo's `fullCheck` once, report it as a per-leg split (caused by this run vs already failing), and only then ask about a push. Never push without a yes.
 2. Results table: task, done / blocked / owner step left, commit, check result. State a failed check plainly with its decisive line. Below it, `Tweets this run:` one line per tweet in each touched repo's `.peep/tweets.md` whose ticket is one of the run's ids (`<repo> <n> <kind> <ticket> <status>`), or `none`. Private projects: count and ids only.
 3. Task app: complete only tasks that are done and verified. Title format `<Project>: <issue>`; details only the prompt to run (`/peep:hub go <id>`), plus any owner command above it.
-4. When `hub.json` has `vault` (the owner's second brain): move finished cards to the done lane in `vault.canvas` with Edit; add decisions and open threads to the matching `vault.distilled` note (`<project>` filled in) and bump its `updated`; run `vault.refresh` from the vault folder; write `<vault.runs>/YYYY-MM-DD HHMM <short summary>.md` with Write (frontmatter `date`, `projects: ["[[Name]]"]`, `tickets`, `minutes`; one `## <project>` section per repo: ticket, status, commit hash, checks and result, owner steps left; private projects: ids, status and hashes only).
+4. When `hub.json` has `vault` (the owner's second brain): move finished cards to the done lane in `vault.canvas` with Edit; add decisions and open threads to the matching `vault.distilled` note (`<project>` filled in) and bump its `updated`; run `vault.refresh` from the vault folder; write `<vault.runs>/YYYY-MM-DD HHMM <short summary>.md` with Write (frontmatter `date`, `projects: ["[[Name]]"]`, `tickets`, `minutes`; one `## <project>` section per repo: ticket, status, commit hash, checks and result, owner steps left; a final `## Handoff` section holding the handoff of step 6; private projects: ids, status and hashes only).
 5. Clear the run file: write `{ "agents": [] }` to `<home>/.peep/hub-run.json`. Regenerate the ticket hub.
 6. End with a handoff under 25 lines (`/peep:packup`).
 
@@ -71,6 +71,11 @@ One whole sitting, start to finish, with no further input. Run from the vault. S
 3. Dispatch per section 2 steps 3 and 4: at most `maxConcurrent` repo agents, the rest `queued`, each started as one reports. Each brief is section 2 step 5 plus `caps`: "Stop and report if you pass `<maxTurns>` turns or `<minutes>` minutes." Agents follow `/peep:ticket` (red then green, `## Progress`, evidence, quiet checks, `/code-review` then `/simplify` before the commit) and write `<home>/Runs/agents/<repo>.md` first line `<ticket> | <status> | <time> | <last line>`.
 4. An agent that stops at an owner step writes a ticket with `owed: you` and the exact command; it does not wait. Never ask the owner to paste a secret. Welsh Labour Strategy sends nothing outside the machine; no push or deploy beyond what the push guard allows.
 5. Close out (section 3), reading `Runs/agents/<repo>.md` for any missing hand-back: results table, task app (complete only verified done; new items as `<Project>: <issue>` with `/peep:hub go <id>`), the `vault` steps, the Runs note, the cleared run file, a handoff of at most 25 lines. Then section 6 when the sitting is in its last 15 minutes.
+
+**All mode** (`auto: true` in `hub.json`, or `go-all all`; `go-all slot` keeps the slot sizes): the slot limits are ignored and steps 2, 3 and 5 become one loop.
+- Work list: every ready ticket in every project, in priority order (the `plan` of section 7 prints it). Skipped and listed, never waited on: tickets owed to the owner, tickets blocked by one, `triage: park|drop`, and tickets `doing` in another session.
+- Dispatch up to `maxConcurrent` repo agents; the rest of the repos queue. Each agent keeps the `caps` and moves to its repo's next ready ticket within the same agent. When it reports, close out its results at once (its row in the results table, `hub-run.json`, the ticket page per section 7) and start the next queued repo; when a repo gains a newly unblocked ticket, queue it again. Stop when no ready ticket is left.
+- Close out once, at the end (section 3), with the handoff written as a `## Handoff` section in the Runs note (at most 25 lines); the vault's SessionStart hook reads that section. An agent that hits its cap writes its report and stops; its next ticket goes back on the list for a fresh agent.
 
 ## 6. Overnight (the tail of `go-all`)
 

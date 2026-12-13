@@ -101,6 +101,12 @@ test("hub overnight starts report-only agents with caps (AV-183)", () => {
   expect(JSON.parse(read("./hub/hub.config.example.json")).overnight).toEqual({ enabled: true, until: "22:30" });
 });
 
+test("go-all all mode loops over every ready ticket and closes out once (AV-184)", () => {
+  const sec = hub.split("**All mode**")[1].split("## 6. Overnight")[0];
+  for (const k of ["slot limits are ignored", "every ready ticket in every project", "never waited on", "`maxConcurrent`", "`caps`", "`## Handoff`", "SessionStart", "Close out once"]) expect(sec).toContain(k);
+  expect(hub).toContain("`auto`: true makes `/peep:hub` with no arguments run `go-all`, and `go-all` runs in all mode");
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
