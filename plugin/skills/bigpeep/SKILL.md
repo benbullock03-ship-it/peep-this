@@ -42,8 +42,9 @@ Big Peep reads, orders, briefs, watches, reviews and commits. Little peeps build
 3. A little peep that reported blocked: park its ticket per park.md with the reason and wake it gave. Tickets later in the batch that depend on it are parked too: `wake: ticket:<it>`.
 4. Status from the ticket's "Done when", not the report: every clause met, `## Done <YYYY-MM-DD>` and `done`; else `## Owed before done` and leave `doing`.
 5. Run the setup's `index` command, if any.
-6. Commit one per ticket, `<id>: <summary>`, staging its files by name, plus the ticket. Check `git log --oneline -1` first; if the branch moved, look at what landed. If the index file holds another session's rows, leave it uncommitted and say so in the report.
-7. Tell the owner in two lines: what landed, and what the diff showed that the report did not.
+6. Review each ticket's own diff before its commit: `/code-review` (it reads the repo's `REVIEW.md`; template `${CLAUDE_PLUGIN_ROOT}/references/REVIEW.md`), then `/simplify`. Advisory: fix the findings or note them in the ticket under `## Review`; it never gates.
+7. Commit one per ticket, `<id>: <summary>`, staging its files by name, plus the ticket. Check `git log --oneline -1` first; if the branch moved, look at what landed. If the index file holds another session's rows, leave it uncommitted and say so in the report.
+8. Tell the owner in two lines: what landed, and what the diff showed that the report did not.
 
 ## 4. Full check (step `check`)
 

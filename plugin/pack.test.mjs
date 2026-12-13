@@ -38,6 +38,18 @@ test("format-on-edit runs after Edit, Write and MultiEdit (AV-171)", () => {
   expect(h).toMatchObject({ command: "node", matcher: "Edit|Write|MultiEdit" });
 });
 
+test("ticket and bigpeep review their own diff, advisory, against REVIEW.md (AV-172)", () => {
+  const review = read("./references/REVIEW.md");
+  expect(review).toContain("Skip style");
+  expect(review).toContain("Correctness and broken rules only");
+  for (const f of ["./skills/ticket/references/work.md", "./skills/bigpeep/SKILL.md"]) {
+    const text = read(f);
+    expect(text).toMatch(/`\/code-review`[^\n]*`\/simplify`/);
+    expect(text).toContain("`## Review`");
+    expect(text).toContain("references/REVIEW.md");
+  }
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
