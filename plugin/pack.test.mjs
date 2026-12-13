@@ -71,6 +71,11 @@ test("briefs ask for red/green, Progress and evidence; caps are for unattended r
   expect(read("./README.md")).toMatch(/--max-turns[^\n]*\n?[^\n]*Attended sessions get no cap/);
 });
 
+test("the README documents headless settings (AV-176)", () => {
+  const readme = read("./README.md");
+  for (const k of ["permissions.denyInsteadOfPrompting", "--permission-prompts none", "CLAUDE_CODE_RETRY_WATCHDOG"]) expect(readme).toContain(k);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

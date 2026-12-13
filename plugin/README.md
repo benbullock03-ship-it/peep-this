@@ -53,6 +53,16 @@ Every skill cites `references/preamble.md` once and keeps only its own `Why:` li
 - **Exec form.** Each entry is `"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/<name>.mjs"]`, not one shell string. Claude Code starts `node` directly, so Windows paths with spaces or backslashes are never re-parsed by a shell.
 - **`CLAUDE_CODE_GIT_BASH_PATH`.** Claude Code on Windows runs the Bash tool, and any hook or `scripts/check-fast` that is a shell script, through Git Bash. If it cannot find it, set `CLAUDE_CODE_GIT_BASH_PATH` to the full path of `bash.exe`, for example `C:\Program Files\Git\bin\bash.exe` (`setx` in PowerShell, then restart Claude Code). Owner step: AV-178.
 
+## Headless and unattended runs (AV-176)
+
+For `claude -p`, scheduled tasks and unwatched hub runs only; attended sessions keep their prompts.
+
+- `permissions.denyInsteadOfPrompting: true` (in the project's or the script's settings): a tool call that would prompt is denied, so the run reports the blocked step instead of hanging on a prompt nobody sees.
+- `--permission-prompts none` on the `claude -p` command line: the same, per run.
+- `CLAUDE_CODE_RETRY_WATCHDOG`: set in the launching script's environment so a request stuck retrying is cut off and the run ends with a report. Its value and defaults are in the Claude Code docs for your version; check them before relying on it (`HARNESS-REVIEW.md`).
+
+These are documented here, not applied: the user-level `~/.claude/settings.json` is the owner's (AV-178 step 5).
+
 ## Caps for unattended runs (AV-174)
 
 Caps are for unattended or headless runs only (`claude -p`, a scheduled task, a hub run nobody is watching): `--max-turns <n>` and a goal timeout, so a stuck run ends and reports. Attended sessions get no cap. Never put them in a brief or in a skill; they belong in the launching script.
