@@ -17,9 +17,13 @@ depends: [AV-158]
 - [x] Tests for each case above (`plugin/hooks/push-guard.test.mjs`, 5 pass)
 - [x] `onFailure: "block"` in `plugin/hooks/hooks.json` so it fails closed
 
+## Progress
+
+- 13 Dec: guard and tests existed from the stopped run (5 pass); hooks.json entry is `onFailure: "block"`; registration test added to `plugin/pack.test.mjs`. Left: the live 2.1.341 check, owed to the owner as AV-178 step 2.
+
 ## Owed before done
 
-- Run against Claude Code 2.1.341 on the owner's machine (not installed here): with the plugin loaded (`claude --plugin-dir C:/Projects/agentview widget/plugin`), a harmless Bash command containing a Windows path (`dir C:\Windows`) must run unchanged, and `git push` must be refused.
+- Run against Claude Code 2.1.341 on the owner's machine (not installed here): with the plugin loaded (`claude --plugin-dir "C:/Projects/agentview widget/plugin"`), a harmless Bash command containing a Windows path (`dir C:\Windows`) must run unchanged, and `git push` must be refused. Exact commands: AV-178 step 2. The ticket stays `in-progress` until then.
 
 ## Decisions taken without a ruling
 
