@@ -71,6 +71,10 @@ These are documented here, not applied: the user-level `~/.claude/settings.json`
 
 Caps are for unattended or headless runs only (`claude -p`, a scheduled task, a hub run nobody is watching): `--max-turns <n>` and a goal timeout, so a stuck run ends and reports. Attended sessions get no cap. Never put them in a brief or in a skill; they belong in the launching script.
 
+## Push guard and PR branches (AV-182)
+
+The guard blocks every push, merge and deploy. The one exception is `/ship` and `/steward`: a plain `git push` of a non-main branch is allowed from a repo whose entry in the hub config has `"branchProtection": true`. It is never allowed to main or master, with `--force`, `--delete` or bulk flags, or for Hawk or Welsh Labour Strategy. The guard finds the config through the `PEEP_HUB_JSON` environment variable (path to `.peep/hub.json`); without it every push is blocked. Set `branchProtection` only for repos where GitHub branch protection on main is really on (the ticket page's Gates panel shows it).
+
 ## Goals (AV-166)
 
 `/peep:ticket` and the little-peep brief set `/goal <the ticket's "Done when">`, so the session keeps going until it is met. To have Claude Code check in on a long goal every 10 minutes, set `CLAUDE_CODE_GOAL_CHECKIN_MINUTES=10` in the environment (owner step, AV-178).

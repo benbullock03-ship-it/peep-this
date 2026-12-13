@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { decide } from "./push-guard.mjs";
@@ -34,6 +37,33 @@ test("blocks MCP push tools, allows others", () => {
   expect(decide({ tool_name: "mcp__github__merge_pull_request", tool_input: {} }).block).toBe(true);
   expect(decide({ tool_name: "mcp__github__create_pull_request", tool_input: {} }).block).toBe(false);
   expect(decide({ tool_name: "Read", tool_input: {} }).block).toBe(false);
+});
+
+test("allows a non-main push only from a repo with branchProtection, never main, Hawk or Welsh Labour (AV-182)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-"));
+  const repo = (n) => path.join(dir, n).replace(/\\/g, "/");
+  const hubJson = path.join(dir, "hub.json");
+  fs.writeFileSync(hubJson, JSON.stringify({ projects: [
+    { name: "Peep This", repo: repo("peep"), branchProtection: true },
+    { name: "Hawk", repo: repo("hawk"), branchProtection: true },
+    { name: "Welsh Labour Strategy", repo: repo("wls"), branchProtection: true },
+    { name: "Plain", repo: repo("plain") },
+  ] }));
+  const env = { hubJson, branchOf: () => "feat/x" };
+  const at = (cwd, command) => decide({ tool_name: "Bash", tool_input: { command }, cwd }, env).block;
+  expect(at(repo("peep"), "git push -u origin feat/x")).toBe(false);
+  expect(at(repo("peep"), "git push origin HEAD")).toBe(false);
+  expect(at(repo("peep"), `git -C "${repo("peep")}" push origin feat/x`)).toBe(false);
+  expect(at(repo("peep"), "git push origin main")).toBe(true);
+  expect(at(repo("peep"), "git push origin feat/x:main")).toBe(true);
+  expect(at(repo("peep"), "git push --force origin feat/x")).toBe(true);
+  expect(at(repo("peep"), "git push origin feat/x && git push origin main")).toBe(true);
+  expect(decide({ tool_name: "Bash", tool_input: { command: "git push origin HEAD" }, cwd: repo("peep") }, { hubJson, branchOf: () => "main" }).block).toBe(true);
+  expect(at(repo("hawk"), "git push origin feat/x")).toBe(true);
+  expect(at(repo("wls"), "git push origin feat/x")).toBe(true);
+  expect(at(repo("plain"), "git push origin feat/x")).toBe(true);
+  expect(at(repo("peep"), "git push origin feat/x && gh pr merge 3")).toBe(true);
+  expect(decide({ tool_name: "Bash", tool_input: { command: "git push origin feat/x" }, cwd: repo("peep") }, { hubJson: path.join(dir, "none.json") }).block).toBe(true);
 });
 
 test("exits 2 for a blocked call, 0 otherwise, and a backslash command is only read", () => {
