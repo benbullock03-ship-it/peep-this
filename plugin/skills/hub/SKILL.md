@@ -37,8 +37,9 @@ No agents; cheap reads. Step `report`.
    - The repo path, its tickets folder and the ticket ids in order.
    - "To update the INDEX run `<indexCmd>`" (`hand`: edit the row by hand; none: no INDEX).
    - "Read the repo's CLAUDE.md, then follow `/peep:ticket <id>` for each ticket (and `/peep:shoot` for any UI change, `/peep:packup` for its handoff): read it and its dependencies, build, run `<fastCheck>` after each ticket (a red fast check stops that ticket), set status, update the INDEX, one commit per ticket with only its hunks. Check branch and `git status` first: another session's uncommitted work is never staged."
+   - "On a clash (a file another session is changing, an uncommitted hunk that is not yours, a worktree in use), read the repo's `.peep/tweets.md` and post per the `peep:tweet` skill with your ticket id as handle, then carry on with what does not depend on it. Do not stop for the orchestrator to relay."
    - "No push, deploy, release or secret handling. Never ask the owner to paste a secret into chat. If a step needs the owner, stop there and report the exact command for them to run with `!`."
-   - Private projects: "Nothing from this repo goes to any outside service, artifact, web tool or task app beyond a task title and ticket id."
+   - Private projects: "Nothing from this repo goes to any outside service, artifact, web tool or task app beyond a task title and ticket id. Tweets stay in this repo's `.peep/tweets.md` and hold ticket ids and file paths only, no content."
    - "Report under 15 lines: ticket, status, commit hash, checks run and result, owner steps left."
 6. While agents run, tell the owner their Owner steps. When one is done, resume the waiting agent with SendMessage; never start a new one. Keep the owner informed from facts: an agent quiet for a while gets a SendMessage for a short status; a watched CI run is read live (`gh run view`) before anything is said; never describe progress you have not asked about or seen. A report that says checks were not rerun, ran before its last fixes, or are red but "not mine": reply at once asking for the rerun and a per-leg split (caused by this run vs already failing).
 
@@ -47,7 +48,7 @@ No agents; cheap reads. Step `report`.
 After every agent has reported:
 
 1. Run each touched repo's `fullCheck` once, report it as a per-leg split (caused by this run vs already failing), and only then ask about a push. Never push without a yes.
-2. Results table: task, done / blocked / owner step left, commit, check result. State a failed check plainly with its decisive line.
+2. Results table: task, done / blocked / owner step left, commit, check result. State a failed check plainly with its decisive line. Below it, `Tweets this run:` one line per tweet in each touched repo's `.peep/tweets.md` whose ticket is one of the run's ids (`<repo> <n> <kind> <ticket> <status>`), or `none`. Private projects: count and ids only.
 3. Task app: complete only tasks that are done and verified. Title format `<Project>: <issue>`; details only the prompt to run (`/peep:hub go <id>`), plus any owner command above it.
 4. Clear the run file: write `{ "agents": [] }` to `<home>/.peep/hub-run.json`. Regenerate the ticket hub.
 5. End with a handoff under 25 lines (`/peep:packup`).
