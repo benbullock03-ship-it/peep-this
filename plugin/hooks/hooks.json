@@ -7,6 +7,13 @@
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/tweet-nudge.mjs\"", "timeout": 5 }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/stop-check.mjs"], "timeout": 120 }
+        ]
+      }
     ]
   }
 }

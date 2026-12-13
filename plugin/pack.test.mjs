@@ -5,6 +5,14 @@ const read = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8");
 const hub = read("./skills/hub/SKILL.md");
 const brief = read("./skills/bigpeep/references/brief.md");
 
+const hooks = JSON.parse(read("./hooks/hooks.json")).hooks;
+const entries = (event) => (hooks[event] ?? []).flatMap((g) => g.hooks.map((h) => ({ ...h, matcher: g.matcher })));
+
+test("the Stop hook is registered in exec form (AV-165)", () => {
+  const h = entries("Stop").find((e) => e.args?.[0].endsWith("hooks/stop-check.mjs"));
+  expect(h).toMatchObject({ command: "node", timeout: 120 });
+});
+
 test("agents write their report to a file before handing back (AV-164)", () => {
   expect(hub).toContain("<home>/Runs/agents/<repo>.md");
   expect(hub).toMatch(/hand-back never arrived is read from/);
