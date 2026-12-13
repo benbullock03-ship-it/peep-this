@@ -56,7 +56,7 @@ depends: [AV-20, AV-21]
   - `wake`: the wake-up condition, one of `ticket:AV-26` (that ticket closes), `date:2026-12-01` (that date passes), or free text (Ducks lists it for the owner).
 - Leaving parked: back to `open`, delete `reason` and `wake`.
 - Other keys (e.g. `attended`) are allowed and kept as-is.
-- Body: `# <id> — <title>`, then what to build as a checklist and a "Done when" line. Notes added later go under their own `##` heading.
+- Body: `# <id> — <title>`, then what to build as a checklist and the five unattended answers, one bold line each: `**Done when:**` (what the owner can check), `**Self-check:**` (the command that proves it), `**May touch:**` (paths), `**Stops at:**` (owner steps and caps: where the agent stops and reports), `**Signs off:**` (who closes it). Notes added later go under their own `##` heading.
 
 ## 3. Area note: `kb/<area>.md` and `kb/INDEX.md`
 

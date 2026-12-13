@@ -83,6 +83,17 @@ test("hub go-all runs a whole sitting unattended (AV-179)", () => {
   for (const k of ["`vault`", "canvas", "`updated`", "vault.refresh", "Runs"]) expect(hub).toContain(k);
 });
 
+test("tickets state five unattended answers and ticket refuses without them (AV-181)", () => {
+  const fmt = read("./references/formats.md");
+  const draft = read("./skills/qt/references/drafting.md");
+  for (const l of ["Done when", "Self-check", "May touch", "Stops at", "Signs off"]) {
+    expect(fmt).toContain(`\`**${l}:**\``);
+    expect(draft).toContain(`\`**${l}:**\``);
+  }
+  expect(read("./skills/ticket/references/work.md")).toMatch(/reply `refused: ticket lacks/);
+  expect(hub).toContain("lacks any of the five answers");
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

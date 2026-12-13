@@ -2,7 +2,7 @@
 
 ## 1. Read
 
-1. Read the whole ticket.
+1. Read the whole ticket. It must state the five unattended answers (formats §2): `**Done when:**`, `**Self-check:**`, `**May touch:**`, `**Stops at:**`, `**Signs off:**`. Any missing: change nothing, reply `refused: ticket lacks <the missing labels>`, and ask the orchestrator (or the owner) to fill them in, then stop.
    - `closed`: say so and stop.
    - `done`: it waits for the owner; say `/peep:ticket close <id>` closes it, and stop unless the owner asked for rework in this session.
    - `blocked` or `deferred`: if the wake-up condition is met (`ticket:` that ticket is `closed`; `date:` that date has passed) or the owner says it is, delete `reason` and `wake`, set `open`, and go on. Otherwise print its `reason` and `wake`, and stop.
