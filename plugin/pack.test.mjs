@@ -66,6 +66,7 @@ test("briefs ask for red/green, Progress and evidence; caps are for unattended r
     expect(text).toMatch(/red then green/);
     expect(text).toMatch(/decisive line/);
   }
+  for (const text of [brief, hub, work]) expect(text).toMatch(/one `?ERROR`? line/);
   expect(`${brief}${hub}${work}`).not.toMatch(/--max-turns/);
   expect(read("./README.md")).toMatch(/--max-turns[^\n]*\n?[^\n]*Attended sessions get no cap/);
 });

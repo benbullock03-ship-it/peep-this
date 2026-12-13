@@ -14,6 +14,7 @@ Owner grill 13 Dec 2026.
 - [x] Reports carry evidence: the command, its decisive line, and screenshot paths; "it works" with nothing named is not a report
 - [x] The hub brief and the little-peep brief ask for the same three things
 - [x] Caps (`--max-turns`, a goal timeout) are documented for unattended or headless runs only (`plugin/README.md`); attended sessions get none
+- [x] Quiet check output (owner, 13 Dec): checks print a few lines and one `ERROR` line, full output in a log file under `.peep/logs/`, read only on a failure; in work.md and both briefs
 - [x] Test over the skill text and README
 
 ## Progress
@@ -27,5 +28,6 @@ Files above; `plugin/pack.test.mjs` "briefs ask for red/green, Progress and evid
 ## Decisions taken without a ruling
 
 Recommended; owner may overrule.
+- Decided by the owner (grill 4): caps on unattended runs only.
 - Caps live in the launching script and the README, never in a skill or brief, so an attended run cannot inherit one.
 - The `## Progress` section is created empty at Start, next to `## Checks`.

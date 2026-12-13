@@ -41,7 +41,7 @@ Then print the same list in a reply line that starts `Checks:`, and set `/goal <
 
 ## 4. Check
 
-Start the setup's `test` once, in the background, when the build is finished; keep on with ticket notes meanwhile. Name each failure as one of:
+Checks print a few lines and one `ERROR` line; send the full output to a log file (`.peep/logs/<command>.log`) and read the log only on a failure. Start the setup's `test` once, in the background, when the build is finished; keep on with ticket notes meanwhile. Name each failure as one of:
 - new (yours): fix it;
 - known: fails the same way on a clean `HEAD`;
 - another session's: caused by an uncommitted file that is not yours; name the file, do not fix it.
