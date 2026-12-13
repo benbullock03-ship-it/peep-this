@@ -107,6 +107,14 @@ test("go-all all mode loops over every ready ticket and closes out once (AV-184)
   expect(hub).toContain("`auto`: true makes `/peep:hub` with no arguments run `go-all`, and `go-all` runs in all mode");
 });
 
+test("full suites run through the per-repo lock, not a machine-wide one (AV-185)", () => {
+  for (const text of [hub, brief, read("./skills/ticket/references/work.md")]) {
+    expect(text).toContain("hub/lock.mjs");
+    expect(text).toMatch(/only for another run in this repo/);
+  }
+  expect(`${hub}${brief}`).not.toMatch(/checks\.lock.*scratchpad/);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
