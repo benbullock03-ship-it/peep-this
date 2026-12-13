@@ -27,6 +27,12 @@ test.each(["hub", "bigpeep", "coderot"])("%s is owner-invoked only (AV-169)", (n
   expect(read(`./skills/${name}/SKILL.md`).split(/\r?\n---/)[0]).toMatch(/^disable-model-invocation: true$/m);
 });
 
+test("the README documents Windows hooks (AV-170)", () => {
+  const readme = read("./README.md");
+  expect(readme).toContain("CLAUDE_CODE_GIT_BASH_PATH");
+  expect(readme).toMatch(/Exec form/);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

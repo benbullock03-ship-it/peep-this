@@ -46,6 +46,13 @@ Every skill cites `references/preamble.md` once and keeps only its own `Why:` li
 - Output is a fixed terse format, defined in the skill; no free-form recaps. It ends on a `next:` line, and each step in the skill's `steps:` frontmatter opens with a `peep step: <name>` line (`references/formats.md` §8), both read by the widget.
 - Shared formats (repo setup `.peep/setup.md`, ticket, area note, read-back) are in `references/formats.md`; skills cite its sections instead of restating them.
 
+## Hooks on Windows (AV-170)
+
+`hooks/hooks.json` registers `tweet-nudge`, `push-guard` (blocks push, merge and deploy), `session-start` (compact), `stop-check` (the repo's `scripts/check-fast`) and `format-edit` (formats the edited file when the repo configures ruff or prettier).
+
+- **Exec form.** Each entry is `"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/<name>.mjs"]`, not one shell string. Claude Code starts `node` directly, so Windows paths with spaces or backslashes are never re-parsed by a shell.
+- **`CLAUDE_CODE_GIT_BASH_PATH`.** Claude Code on Windows runs the Bash tool, and any hook or `scripts/check-fast` that is a shell script, through Git Bash. If it cannot find it, set `CLAUDE_CODE_GIT_BASH_PATH` to the full path of `bash.exe`, for example `C:\Program Files\Git\bin\bash.exe` (`setx` in PowerShell, then restart Claude Code). Owner step: AV-178.
+
 ## Goals (AV-166)
 
 `/peep:ticket` and the little-peep brief set `/goal <the ticket's "Done when">`, so the session keeps going until it is met. To have Claude Code check in on a long goal every 10 minutes, set `CLAUDE_CODE_GOAL_CHECKIN_MINUTES=10` in the environment (owner step, AV-178).
