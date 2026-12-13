@@ -45,3 +45,7 @@ Every skill cites `references/preamble.md` once and keeps only its own `Why:` li
 - Detail lives in the skill's `references/` and is read only when that step needs it.
 - Output is a fixed terse format, defined in the skill; no free-form recaps. It ends on a `next:` line, and each step in the skill's `steps:` frontmatter opens with a `peep step: <name>` line (`references/formats.md` §8), both read by the widget.
 - Shared formats (repo setup `.peep/setup.md`, ticket, area note, read-back) are in `references/formats.md`; skills cite its sections instead of restating them.
+
+## Goals (AV-166)
+
+`/peep:ticket` and the little-peep brief set `/goal <the ticket's "Done when">`, so the session keeps going until it is met. To have Claude Code check in on a long goal every 10 minutes, set `CLAUDE_CODE_GOAL_CHECKIN_MINUTES=10` in the environment (owner step, AV-178).

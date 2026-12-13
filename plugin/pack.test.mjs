@@ -13,6 +13,12 @@ test("the Stop hook is registered in exec form (AV-165)", () => {
   expect(h).toMatchObject({ command: "node", timeout: 120 });
 });
 
+test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
+  expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
+  expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
+  expect(read("./README.md")).toContain("CLAUDE_CODE_GOAL_CHECKIN_MINUTES=10");
+});
+
 test("agents write their report to a file before handing back (AV-164)", () => {
   expect(hub).toContain("<home>/Runs/agents/<repo>.md");
   expect(hub).toMatch(/hand-back never arrived is read from/);

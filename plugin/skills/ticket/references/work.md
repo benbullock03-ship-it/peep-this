@@ -26,7 +26,7 @@ One edit to the ticket, before any other file changes:
 1. Set `status: doing`.
 2. Add `## Checks` at the end: the ticket's "Done when" (and any checklist item that can be tested) as a numbered list of pass/fail checks, each `<n>. open: <check>; evidence: <test name, command or shot path>`. Banned: "works", "looks right" with nothing named.
 
-Then print the same list in a reply line that starts `Checks:`. Do not commit yet.
+Then print the same list in a reply line that starts `Checks:`, and set `/goal <the ticket's "Done when" in one line>` so the session keeps going until it is met. Do not commit yet.
 
 ## 3. Build
 

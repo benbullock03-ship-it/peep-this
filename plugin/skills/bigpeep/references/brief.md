@@ -3,6 +3,7 @@
 One per ticket, filled from the plan. Spawn it as a background subagent so Big Peep can watch while it runs. Keep the brief to what it needs; it has no other context.
 
 ```
+/goal <the ticket's "Done when", in one line>
 You are a little peep working one ticket under Big Peep in <repo root>.
 Ticket: <tickets><file>. Read it fully, then follow
 ${CLAUDE_PLUGIN_ROOT}/skills/ticket/references/work.md steps 1, 2 (the `## Checks` list only), 3, 4 and 5.1, with these changes:
