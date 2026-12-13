@@ -181,10 +181,20 @@ export function generate(configPath, now = new Date(), io = {}) {
   return { cfg, model };
 }
 
+/** `page [config]`, or the older bare `<config.json>`; config falls back to `PEEP_HUB_JSON`, then `.peep/hub.json`. */
+export function parseArgs(args, env = process.env) {
+  const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all") };
+  const rest = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--now");
+  const command = rest[0] === "page" ? "page" : rest[0]?.endsWith(".json") ? "page" : "";
+  const config = rest[0] === "page" ? rest[1] : rest[0];
+  return { command, config: config ?? env.PEEP_HUB_JSON ?? ".peep/hub.json", flags };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  if (!args[0]) { console.error("usage: node plugin/hub/hub.mjs <config.json> [--now <iso>]"); process.exit(2); }
-  const now = args.includes("--now") ? new Date(args[args.indexOf("--now") + 1]) : new Date();
-  const { cfg, model } = generate(args[0], now, { gh: ghGate });
+  const { command, config, flags } = parseArgs(args);
+  if (!command) { console.error("usage: node plugin/hub/hub.mjs page [config.json] [--no-gh] [--now <iso>]"); process.exit(2); }
+  const now = flags.now ? new Date(flags.now) : new Date();
+  const { cfg, model } = generate(config, now, flags.noGh ? {} : { gh: ghGate });
   console.log(`${cfg.out}: ${model.projects.reduce((n, p) => n + p.rows.length, 0)} open tickets, ${model.owed.length} owed to you`);
 }

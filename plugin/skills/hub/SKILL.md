@@ -29,7 +29,7 @@ The session you run it from holds only config; each repo's work is done by an ag
 
 No agents; cheap reads. Step `report`.
 
-1. Regenerate the ticket hub: `node ${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs .peep/hub.json`.
+1. Regenerate the ticket hub (section 7): `node "${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs" page`.
 2. Per project in priority order: branch and dirty count (`git -C <repo> status --short`, `rev-parse --abbrev-ref HEAD`), last commit, open and next ready ticket from the generated model. Report one table, then Needs you (owed to you, oldest first; the page lists them), then Drift (dirty trees, repo missing).
 3. Suggested next: 3 ready picks, the page's Next up for today's slot. Then ask what to start.
 
@@ -68,15 +68,15 @@ After every agent has reported. An agent whose hand-back never arrived is read f
 
 One whole sitting, start to finish, with no further input. Run from the vault. Steps `config`, `report`, `spawn`, `close` as above; ask nothing except an irreversible decision.
 
-1. Config (section 0), then status (section 1): regenerate the ticket hub and print the table, without asking what to start.
+1. Config (section 0), then status (section 1): regenerate the ticket page (section 7) and print the table, without asking what to start.
 2. Pick: the page's picks for today's slot (`slots.weekday` Monday to Friday, `slots.saturday` on Saturday; Sunday: weekday), skipping repos that are busy in `hub-run.json`, `triage: park|drop`, owed-to-you tickets and tickets whose dependencies are not done. A pick that lacks any of the five answers (`/peep:ticket` refuses it) gets them filled in first: from its "Done when" and checks, the repo's fast check, the files it names, the owner-step rule and the owner as signer, each recorded in the ticket as taken without a ruling. Print the picks, then go. Nothing ready: say so, list what is owed to the owner, and stop at the handoff.
 3. Dispatch per section 2 steps 3 and 4: at most `maxConcurrent` repo agents, the rest `queued`, each started as one reports. Each brief is section 2 step 5 plus `caps`: "Stop and report if you pass `<maxTurns>` turns or `<minutes>` minutes." Agents follow `/peep:ticket` (red then green, `## Progress`, evidence, quiet checks, `/code-review` then `/simplify` before the commit) and write `<home>/Runs/agents/<repo>.md` first line `<ticket> | <status> | <time> | <last line>`.
 4. An agent that stops at an owner step writes a ticket with `owed: you` and the exact command; it does not wait. Never ask the owner to paste a secret. Welsh Labour Strategy sends nothing outside the machine; no push or deploy beyond what the push guard allows.
 5. Close out (section 3), reading `Runs/agents/<repo>.md` for any missing hand-back: results table, task app (complete only verified done; new items as `<Project>: <issue>` with `/peep:hub go <id>`), the `vault` steps, the Runs note, the cleared run file, a handoff of at most 25 lines. Then section 6 when the sitting is in its last 15 minutes.
 
 **All mode** (`auto: true` in `hub.json`, or `go-all all`; `go-all slot` keeps the slot sizes): the slot limits are ignored and steps 2, 3 and 5 become one loop.
-- Work list: every ready ticket in every project, in priority order (the `plan` of section 7 prints it). Skipped and listed, never waited on: tickets owed to the owner, tickets blocked by one, `triage: park|drop`, and tickets `doing` in another session.
-- Dispatch up to `maxConcurrent` repo agents; the rest of the repos queue. Each agent keeps the `caps` and moves to its repo's next ready ticket within the same agent. When it reports, close out its results at once (its row in the results table, `hub-run.json`, the ticket page per section 7) and start the next queued repo; when a repo gains a newly unblocked ticket, queue it again. Stop when no ready ticket is left.
+- Work list: every ready ticket in every project, in priority order (from the ticket page's model). Skipped and listed, never waited on: tickets owed to the owner, tickets blocked by one, `triage: park|drop`, and tickets `doing` in another session.
+- Dispatch up to `maxConcurrent` repo agents; the rest of the repos queue. Each agent keeps the `caps` and moves to its repo's next ready ticket within the same agent. When it reports, close out its results at once (its row in the results table, `hub-run.json`, the ticket page via `page --no-gh`, section 7) and start the next queued repo; when a repo gains a newly unblocked ticket, queue it again. Stop when no ready ticket is left.
 - Close out once, at the end (section 3), with the handoff written as a `## Handoff` section in the Runs note (at most 25 lines); the vault's SessionStart hook reads that section. An agent that hits its cap writes its report and stops; its next ticket goes back on the list for a fresh agent.
 
 ## 6. Overnight (the tail of `go-all`)
@@ -87,6 +87,10 @@ In the last 15 minutes of a sitting, hand the idle capacity to report-only agent
 2. Each agent does one of: triage (read the repo's open tickets and, for each, propose `do`, `park` or `drop` with a one-line reason), or research (answer the open question a ticket names under `## Decide`, from primary sources, with links). Nothing else.
 3. The brief says: "Report only. Use Edit or Write for exactly one file, `<home>/Runs/overnight/<repo>.md`; no other file, no git write, no push, no install, no task app. First line `<repo> | <status> | <time> | <last line>`, then at most 30 lines of proposals, one per line, each starting `triage <id> do|park|drop:` or `research <id>:`." Private projects: ids and marks only, no reasons or content.
 4. Do not wait for them: write `<home>/.peep/hub-run.json` entries with state `working` and the handoff line `overnight: <n> report-only agents running, reports in <home>/Runs/overnight/`. The vault's morning brief (`_tools/morning_brief.py`) reads those files; nothing here applies a proposal. `triage apply` stays the owner's.
+
+## 7. Page command
+
+`node "${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs" page [config]` regenerates the ticket page (and `owed.json` and the page's `.stamp.js`, which makes an open page reload). The config is the argument, else `PEEP_HUB_JSON`, else `.peep/hub.json`. `--no-gh` skips the `gh` calls for PRs and branch protection (about 30 s for nine repos) and is the form for hooks and the vault refresh. `go-all` runs the full form at the start and at close-out, and `--no-gh` after each agent finishes.
 
 ## 4. triage apply <id>=do|park|drop ...
 

@@ -121,6 +121,12 @@ test("one watcher per background job, stopped when it ends (AV-186)", () => {
   expect(read("./skills/ticket/references/work.md")).toContain("One watcher per background job");
 });
 
+test("the page command is documented and used by go-all (AV-187)", () => {
+  const sec = hub.split("## 7. Page command")[1].split("## 4. triage")[0];
+  for (const k of ["hub.mjs\" page", "PEEP_HUB_JSON", "--no-gh", "start and at close-out"]) expect(sec).toContain(k);
+  expect(hub).toContain("page --no-gh");
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

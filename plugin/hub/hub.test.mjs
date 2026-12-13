@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { generate, picks } from "./hub.mjs";
+import { generate, parseArgs, picks } from "./hub.mjs";
 
 const NOW = new Date("2026-12-04T12:00:00Z");
 const daysAgo = (n) => new Date(NOW.getTime() - n * 86400000);
@@ -78,6 +78,15 @@ describe("ticket hub generator", () => {
     const cfg = JSON.parse(readFileSync(join(root, "hub.json"), "utf8"));
     writeFileSync(join(root, "hub.json"), JSON.stringify({ ...cfg, maxConcurrent: 2 }));
     expect(generate(join(root, "hub.json"), NOW).model.maxConcurrent).toBe(2);
+  });
+
+  it("parses the page command and falls back to PEEP_HUB_JSON, then .peep/hub.json", () => {
+    expect(parseArgs(["page", "x/hub.json", "--no-gh"], {})).toEqual({ command: "page", config: "x/hub.json", flags: { noGh: true, now: "", all: false } });
+    expect(parseArgs(["old/hub.json"], {}).command).toBe("page");
+    expect(parseArgs(["page"], { PEEP_HUB_JSON: "env.json" }).config).toBe("env.json");
+    expect(parseArgs(["page"], {}).config).toBe(".peep/hub.json");
+    expect(parseArgs(["page", "--now", "2026-12-13T00:00:00Z"], {}).flags.now).toBe("2026-12-13T00:00:00Z");
+    expect(parseArgs([], {}).command).toBe("");
   });
 
   it("sizes picks from numeric slots across repos, and reads owed: owner", () => {
