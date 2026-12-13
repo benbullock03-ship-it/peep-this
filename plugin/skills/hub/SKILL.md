@@ -17,6 +17,7 @@ The session you run it from holds only config; each repo's work is done by an ag
    - `out`: where the ticket hub page goes; `home`: folder holding `.peep/hub-run.json`.
    - `auto`: true makes `/peep:hub` with no arguments run `go-all`.
    - `caps`: `{ "maxTurns": 150, "minutes": 90 }`, the defaults, given to every agent in an unattended run (`go-all`); attended `go` runs get none.
+   - `overnight`: `{ "enabled": true, "until": "22:30" }`, section 6.
    - `vault`: `{ "canvas", "distilled", "refresh", "runs" }`, the second brain's close-out targets (section 3, step 4).
    - `maxConcurrent`: most repo agents running at once, default 3.
    - `slots`: `weekday` (`repos`, `tickets`) and `saturday`, read as numbers; defaults 1 repo and 2 tickets, 3 repos. The owner's vault uses weekday 3 repos, Saturday 9.
@@ -69,7 +70,16 @@ One whole sitting, start to finish, with no further input. Run from the vault. S
 2. Pick: the page's picks for today's slot (`slots.weekday` Monday to Friday, `slots.saturday` on Saturday; Sunday: weekday), skipping repos that are busy in `hub-run.json`, `triage: park|drop`, owed-to-you tickets and tickets whose dependencies are not done. A pick that lacks any of the five answers (`/peep:ticket` refuses it) gets them filled in first: from its "Done when" and checks, the repo's fast check, the files it names, the owner-step rule and the owner as signer, each recorded in the ticket as taken without a ruling. Print the picks, then go. Nothing ready: say so, list what is owed to the owner, and stop at the handoff.
 3. Dispatch per section 2 steps 3 and 4: at most `maxConcurrent` repo agents, the rest `queued`, each started as one reports. Each brief is section 2 step 5 plus `caps`: "Stop and report if you pass `<maxTurns>` turns or `<minutes>` minutes." Agents follow `/peep:ticket` (red then green, `## Progress`, evidence, quiet checks, `/code-review` then `/simplify` before the commit) and write `<home>/Runs/agents/<repo>.md` first line `<ticket> | <status> | <time> | <last line>`.
 4. An agent that stops at an owner step writes a ticket with `owed: you` and the exact command; it does not wait. Never ask the owner to paste a secret. Welsh Labour Strategy sends nothing outside the machine; no push or deploy beyond what the push guard allows.
-5. Close out (section 3), reading `Runs/agents/<repo>.md` for any missing hand-back: results table, task app (complete only verified done; new items as `<Project>: <issue>` with `/peep:hub go <id>`), the `vault` steps, the Runs note, the cleared run file, a handoff of at most 25 lines.
+5. Close out (section 3), reading `Runs/agents/<repo>.md` for any missing hand-back: results table, task app (complete only verified done; new items as `<Project>: <issue>` with `/peep:hub go <id>`), the `vault` steps, the Runs note, the cleared run file, a handoff of at most 25 lines. Then section 6 when the sitting is in its last 15 minutes.
+
+## 6. Overnight (the tail of `go-all`)
+
+In the last 15 minutes of a sitting, hand the idle capacity to report-only agents. The sitting ends at `go-all until HH:MM`, else `overnight.until` in `hub.json` (default 22:30). Skip this section when `overnight.enabled` is false or nothing is left to read.
+
+1. After the work agents have reported and close-out step 4 is done (so the vault is written), start at most `maxConcurrent` agents, one per repo that has open tickets, `model: sonnet`, in the background, each with the `caps` of section 0 (`maxTurns` halved).
+2. Each agent does one of: triage (read the repo's open tickets and, for each, propose `do`, `park` or `drop` with a one-line reason), or research (answer the open question a ticket names under `## Decide`, from primary sources, with links). Nothing else.
+3. The brief says: "Report only. Use Edit or Write for exactly one file, `<home>/Runs/overnight/<repo>.md`; no other file, no git write, no push, no install, no task app. First line `<repo> | <status> | <time> | <last line>`, then at most 30 lines of proposals, one per line, each starting `triage <id> do|park|drop:` or `research <id>:`." Private projects: ids and marks only, no reasons or content.
+4. Do not wait for them: write `<home>/.peep/hub-run.json` entries with state `working` and the handoff line `overnight: <n> report-only agents running, reports in <home>/Runs/overnight/`. The vault's morning brief (`_tools/morning_brief.py`) reads those files; nothing here applies a proposal. `triage apply` stays the owner's.
 
 ## 4. triage apply <id>=do|park|drop ...
 

@@ -94,6 +94,13 @@ test("tickets state five unattended answers and ticket refuses without them (AV-
   expect(hub).toContain("lacks any of the five answers");
 });
 
+test("hub overnight starts report-only agents with caps (AV-183)", () => {
+  const sec = hub.split("## 6. Overnight")[1].split("## 4. triage")[0];
+  for (const k of ["last 15 minutes", "report-only", "Runs/overnight/<repo>.md", "maxTurns", "no git write", "morning_brief.py", "`maxConcurrent`"]) expect(sec).toContain(k);
+  expect(hub).toContain("Then section 6");
+  expect(JSON.parse(read("./hub/hub.config.example.json")).overnight).toEqual({ enabled: true, until: "22:30" });
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
