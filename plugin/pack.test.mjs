@@ -115,6 +115,12 @@ test("full suites run through the per-repo lock, not a machine-wide one (AV-185)
   expect(`${hub}${brief}`).not.toMatch(/checks\.lock.*scratchpad/);
 });
 
+test("one watcher per background job, stopped when it ends (AV-186)", () => {
+  expect(hub).toMatch(/One watcher per background job[^\n]*TaskStop/);
+  expect(read("./skills/bigpeep/references/watch.md")).toMatch(/one watcher per wave[^\n]*TaskStop/);
+  expect(read("./skills/ticket/references/work.md")).toContain("One watcher per background job");
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

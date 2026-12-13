@@ -4,7 +4,7 @@ Big Peep never stops a little peep. Quiet is asked about, not acted on.
 
 ## Timer
 
-When a wave starts, run `sleep 300` in the background. Each time it fires, check every running little peep, then start it again while any is still running.
+When a wave starts, run `sleep 300` in the background: one watcher per wave, never one per little peep. Each time it fires, check every running little peep, then start it again while any is still running. Stop the watcher (TaskStop) when the wave ends; a watcher left running after its job is a leak.
 
 ## Quiet
 
