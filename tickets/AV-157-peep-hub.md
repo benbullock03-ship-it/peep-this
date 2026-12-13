@@ -28,6 +28,7 @@ depends: [AV-156]
 
 - `plugin/skills/hub/SKILL.md`; `plugin/hub/triage.mjs` (+ `triage.test.mjs`) does the deterministic part of `triage apply`; eval case `hub-triage` in `scripts/evals.mjs` passes (`npm run evals -- --case hub-triage`); fixture config `plugin/evals/fixtures/repo/.peep/hub.json`.
 - `src/bubble.test.ts` and `src/tray.test.ts` now exempt `hub` from the one-floppy-per-skill-folder tests (no art yet, churn rule).
+- 13 Dec: the `PEEP_SKILLS` floppy test in `src/tray.test.ts` exempts `hub` too; it had been red since 4b081ae added `hub` to the list.
 
 ## Decisions taken without a ruling
 

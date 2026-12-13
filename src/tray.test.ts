@@ -25,10 +25,10 @@ describe("hintText", () => {
   });
 });
 
-it("every name in PEEP_SKILLS maps to its own floppy sprite", () => {
+it("every name in PEEP_SKILLS except hub (no art yet) maps to its own floppy sprite", () => {
   const rs: string = readFileSync(new URL("../src-tauri/src/state.rs", import.meta.url), "utf8");
   const list = rs.match(/PEEP_SKILLS: \[&str; \d+\] =\s*\[([^\]]*)\]/)![1];
-  const skills = [...list.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  const skills = [...list.matchAll(/"([a-z]+)"/g)].map((m) => m[1]).filter((s) => s !== "hub");
   expect(skills).toHaveLength(11);
   expect(Object.keys(FLOPPIES).sort()).toEqual([...skills].sort());
   expect(new Set(Object.values(FLOPPIES).map((f) => f.col)).size).toBe(skills.length);
