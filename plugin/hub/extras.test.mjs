@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { agentBoard, checkLog, doneThisWeek, ghGate, ownerCommands, parseReport, progressExcerpt, readReports } from "./extras.mjs";
-import { generate } from "./hub.mjs";
+import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, parseReport, progressExcerpt, readReports } from "./extras.mjs";
+import { formatOwed, generate, owedSteps, plan } from "./hub.mjs";
 
 const NOW = new Date("2026-12-13T12:00:00Z");
 const tmp = () => mkdtempSync(join(tmpdir(), "peep-extras-"));
@@ -64,6 +64,36 @@ describe("page extras", () => {
     );
     expect(b.rows.map((r) => [r.repo, r.last])).toEqual([["Alpha", "building"], ["Wls", ""], ["Old", "fin"]]);
     expect([b.running, b.queued, b.maxConcurrent]).toEqual([1, 1, 3]);
+  });
+
+  it("parses owner-step lines, groups them by place, and treats a ticket with Claude work left as partial", () => {
+    const text = [
+      "- [ ] Add the secret | open: https://github.com/o/r/settings/secrets/actions | run: `gh secret set X < clip` | as: owner | check: `gh secret list`",
+      "- [x] Install | run: `npm i -g wrangler` | as: claude",
+      "- [ ] Set the hook | open: https://dash.cloudflare.com/ | as: owner",
+      "- [ ] Rework the slice builder",
+    ].join("\n");
+    const steps = parseOwnerSteps(text);
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toMatchObject({ done: false, as: "owner", run: "gh secret set X < clip", check: "gh secret list" });
+    expect(steps[1]).toMatchObject({ done: true, as: "claude" });
+    expect(groupSteps(steps).map((g) => [g.place, g.steps.length])).toEqual([["GitHub", 1], ["Cloudflare", 2]]);
+
+    const root = tmp();
+    const file = (p, t) => { mkdirSync(join(root, p, ".."), { recursive: true }); writeFileSync(join(root, p), t); };
+    file("alpha/tickets/A-1-x.md", `---\nid: A-1\ntitle: Mixed\nstatus: todo\nowed: you\ndepends: []\n---\n${text}\n`);
+    file("alpha/tickets/A-2-y.md", "---\nid: A-2\ntitle: Only owner\nstatus: todo\ndepends: []\n---\n- [ ] Do it | run: `setx A B` | as: owner\n");
+    writeFileSync(join(root, "hub.json"), JSON.stringify({ out: "out/Tickets.html", home: "home", projects: [{ name: "Alpha", repo: "alpha", priority: 1 }] }));
+    const { model } = generate(join(root, "hub.json"), NOW, { live: () => false });
+    expect(model.owed.map((o) => [o.id, !!o.partial])).toEqual([["A-1", true], ["A-2", false]].sort((a, b) => 0));
+    const p = plan(model);
+    expect(p.skipped.owed.map((t) => t.id)).toEqual(["A-2"]);
+    expect(p.repos[0].tickets.map((t) => t.id)).toEqual(["A-1"]);
+    expect(readFileSync(join(root, "out", "Tickets.html"), "utf8")).toContain("Copy !");
+    const text2 = formatOwed(owedSteps(model));
+    expect(text2).toContain("GitHub:");
+    expect(text2).toContain("1. [owner] A-1 Add the secret | open: https://github.com/o/r/settings/secrets/actions");
+    expect(formatOwed([])).toBe("No owner steps left.");
   });
 
   it("renders the sections, the stamp file, and keeps Welsh Labour to ids and titles", () => {

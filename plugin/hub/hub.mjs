@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentBoard, checkLog, doneThisWeek, ghGate, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
+import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { renderPage } from "./page.mjs";
 
 const CLOSED = new Set(["done", "frozen", "deferred", "withdrawn", "superseded", "complete", "closed", "archived"]);
@@ -54,6 +54,9 @@ function bornDays(file, now) {
   return Math.max(0, Math.floor((now - born) / DAY));
 }
 
+/** An unchecked checkbox that is not an owner-step line: work Claude can still do. */
+const claudeLeft = (text) => String(text).replace(/^---[\s\S]*?\n---/, "").split(/\r?\n/).some((l) => /^\s*[-*]\s*\[ \]\s+\S/.test(l) && !parseOwnerSteps(l).length);
+
 export function readTickets(folder, now) {
   if (!existsSync(folder)) return [];
   let fallback;
@@ -74,10 +77,12 @@ export function readTickets(folder, now) {
     const steps = parseOwnerSteps(text);
     const bodyStatus = text.match(/^\*\*Status:\*\*\s*(.+)$/m)?.[1] ?? "";
     const bodyOwed = /\bowed to (you|the owner)\b/i.test(bodyStatus) || /^\*\*Owed:\*\*\s*(you|owner)\b/im.test(text);
-    const owedYou = status === "ready-for-human" || bodyOwed || ["you", "owner"].includes(fm.owed?.toLowerCase()) || (!CLOSED.has(status) && steps.some((s) => !s.done));
+    const marked = status === "ready-for-human" || bodyOwed || ["you", "owner"].includes(fm.owed?.toLowerCase());
+    const owedYou = marked || (!CLOSED.has(status) && steps.some((s) => !s.done));
     out.push({
       id, status, depends: deps, title: fm.title || heading || id,
       owedYou, mtime: statSync(file).mtimeMs,
+      partial: owedYou && status !== "ready-for-human" && (claudeLeft(text) || (!marked && (IN_PROGRESS.has(status) || steps.some((s) => !s.done && s.as === "claude")))),
       answers: FIVE.every((l) => text.includes(`**${l}:**`)),
       progress: IN_PROGRESS.has(status) ? progressExcerpt(text) : [],
       commands: owedYou ? ownerCommands(text) : [],
@@ -131,7 +136,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
       const waitsOn = t.depends.filter((d) => openIds.has(d));
       const owed = t.owedYou;
       return {
-        id: t.id, title: t.title, status: t.status, owed, anchor: `t-${t.id}`, age: t.age, depends: t.depends, triage: t.triage,
+        id: t.id, title: t.title, status: t.status, owed, partial: t.partial, anchor: `t-${t.id}`, age: t.age, depends: t.depends, triage: t.triage,
         inProgress: IN_PROGRESS.has(t.status),
         ready: !NOT_READY.has(t.status) && !waitsOn.length,
         waitsOn: NOT_READY.has(t.status) && !waitsOn.length ? [t.status] : waitsOn,
@@ -160,7 +165,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
     projects.push({ name: p.name, priority: p.priority, status: p.status, minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
   }
   const owed = projects
-    .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands, steps: r.steps })))
+    .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands, steps: r.steps, partial: r.partial })))
     .sort((a, b) => b.age - a.age);
   const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
   const privateRepos = new Set(cfg.projects.filter((p) => p.private).map((p) => p.name));
@@ -169,7 +174,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
 }
 
 export function picks(projects, slots, busy = new Set()) {
-  const eligible = (p) => p.rows.filter((r) => r.ready && !r.owed && r.triage !== "park" && r.triage !== "drop");
+  const eligible = (p) => p.rows.filter((r) => r.ready && (!r.owed || r.partial) && r.triage !== "park" && r.triage !== "drop");
   const pool = projects.filter((p) => !busy.has(p.name)).map((p) => ({ p, rows: eligible(p) })).filter((x) => x.rows.length);
   const mk = (x, r) => ({ id: r.id, title: r.title, repo: x.p.name });
   const wd = pool.slice(0, slots.weekday.repos).flatMap((x) => x.rows.slice(0, slots.weekday.tickets).map((r) => mk(x, r)));
@@ -195,7 +200,7 @@ export function generate(configPath, now = new Date(), io = {}) {
  * Private repos show ids only. `all` ignores the slot sizes.
  */
 export function plan(model, { all = true } = {}) {
-  const owedIds = new Set(model.owed.map((o) => o.id));
+  const owedIds = new Set(model.owed.filter((o) => !o.partial).map((o) => o.id));
   const busy = new Set(model.busy);
   const repos = [];
   const skipped = { owed: [], blocked: [], doing: [], triage: [], busy: [] };
@@ -206,7 +211,7 @@ export function plan(model, { all = true } = {}) {
     const label = (r) => ({ id: r.id, title: p.minimal ? "" : r.title, repo: p.name });
     const work = [];
     for (const r of p.rows) {
-      if (r.owed) skipped.owed.push({ ...label(r), age: r.age });
+      if (r.owed && !r.partial) skipped.owed.push({ ...label(r), age: r.age });
       else if (r.triage === "park" || r.triage === "drop") skipped.triage.push({ ...label(r), why: r.triage });
       else if (r.inProgress && p.live) skipped.doing.push(label(r));
       else if (r.inProgress && r.ready) work.unshift({ ...r, resume: true });
@@ -247,11 +252,23 @@ export function formatPlan(p) {
   return out.join("\n");
 }
 
+/** Every unchecked owner step, grouped by place; private repos carry the step's index and as only. */
+export function owedSteps(model) {
+  const flat = model.owed.flatMap((o) => o.steps.filter((s) => !s.done).map((s) => ({ ...s, id: o.id, repo: o.repo, ticket: o.title })));
+  return groupSteps(flat);
+}
+
+export function formatOwed(groups) {
+  if (!groups.length) return "No owner steps left.";
+  let n = 0;
+  return groups.flatMap((g) => [`${g.place}:`, ...g.steps.map((s) => `  ${++n}. [${s.as}] ${s.id} ${s.what || "(private)"}${s.open ? ` | open: ${s.open}` : ""}${s.run ? ` | run: ${s.run}` : ""}${s.check ? ` | check: ${s.check}` : ""}`)]).join("\n");
+}
+
 /** `page [config]`, or the older bare `<config.json>`; config falls back to `PEEP_HUB_JSON`, then `.peep/hub.json`. */
 export function parseArgs(args, env = process.env) {
   const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all"), slot: args.includes("--slot") };
   const rest = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--now");
-  const named = rest[0] === "page" || rest[0] === "plan";
+  const named = ["page", "plan", "owed"].includes(rest[0]);
   const command = named ? rest[0] : rest[0]?.endsWith(".json") ? "page" : "";
   const config = named ? rest[1] : rest[0];
   return { command, config: config ?? env.PEEP_HUB_JSON ?? ".peep/hub.json", flags };
@@ -262,6 +279,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { command, config, flags } = parseArgs(args);
   if (!command) { console.error("usage: node plugin/hub/hub.mjs page [config.json] [--no-gh] [--now <iso>]"); process.exit(2); }
   const now = flags.now ? new Date(flags.now) : new Date();
+  if (command === "owed") {
+    const groups = owedSteps(buildModel(loadConfig(config), now));
+    console.log(args.includes("--json") ? JSON.stringify(groups, null, 2) : formatOwed(groups));
+    process.exit(0);
+  }
   if (command === "plan") {
     const cfg = loadConfig(config);
     const model = buildModel(cfg, now);

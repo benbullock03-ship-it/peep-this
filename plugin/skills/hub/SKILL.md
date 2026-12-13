@@ -2,7 +2,7 @@
 name: hub
 description: "Hub: run several repos from one session. Report project status, work a day's tasks, start named tickets with one agent per repo, triage open tickets, and open the ticket hub page. Use when the user runs /peep:hub, /peep:hub run, /peep:hub go <ids or project>, /peep:hub triage apply <id>=do|park|drop ..., or asks for the status of all projects."
 disable-model-invocation: true
-argument-hint: "[status] | go-all [--dry] | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
+argument-hint: "[status] | owed | go-all [--dry] | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
 steps: [config, report, spawn, close]
 ---
 
@@ -95,6 +95,18 @@ In the last 15 minutes of a sitting, hand the idle capacity to report-only agent
 `node "${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs" plan [config] [--all|--slot]` prints the go-all work list from the same data: the repos that start now (up to `maxConcurrent`) and the queued ones with their ready tickets in priority order, with in-progress tickets that no live agent holds listed first as `resume` (live means a live-pid `.peep/checks.lock`, a `Runs/agents/<repo>.md` line under 30 minutes old, or a working agent in `hub-run.json`), then what is skipped and why (owed to the owner, blocked by an owner step, `doing` with a live agent, parked or dropped, repo already running), tickets that come later, and tickets still missing the five answers. All mode when `auto` is true or `--all`; `--slot` sizes it to the weekday slot. Private repos show ids only.
 
 `/peep:hub go-all --dry` runs exactly that command and prints its output as the whole reply: nothing is dispatched, nothing is written, no page is regenerated.
+
+## 8. owed (the owner-steps walk-through)
+
+Owner steps are ticket lines, parsed by the page and this section: `- [ ] <what> | open: <url> | run: \`<cmd>\` | as: owner|claude | check: \`<cmd>\``. `as: claude` is a step Claude may run after the owner's one yes for the batch (CLI installs, a `gh api` call the owner approved, opening apps); `as: owner` needs the owner's own terminal (elevated shell, interactive login, passphrase). `check` verifies the step. Any ticket with an unchecked step line is owed: it shows under Owed to you. A ticket is skipped by `go-all` as owed only when all its remaining work is owner steps; if Claude work is left (unchecked boxes that are not step lines), it stays resumable and the agent stops at the step lines.
+
+`/peep:hub owed`:
+1. `node "${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs" owed [--json]` lists every unchecked step across the `hub.json` projects, numbered and grouped by place: GitHub, Cloudflare, Obsidian, Windows, Accounts.
+2. Open every `open:` URL at once in browser tabs (`Start-Process <url>` per URL).
+3. Ask ONE AskUserQuestion to approve the batch of `as: claude` steps, then run them.
+4. Print the `as: owner` steps numbered, each as `! <run>` ready to paste.
+5. Run each step's `check`, tick the verified ones in their tickets with Edit (one commit per repo), and set a ticket's status to done when all its steps and boxes are ticked.
+6. Never print or ask for a secret value: a step that sets a secret pipes from the clipboard or uses an interactive prompt the owner runs. Welsh Labour Strategy: step titles only, never urls or commands.
 
 ## 4. triage apply <id>=do|park|drop ...
 

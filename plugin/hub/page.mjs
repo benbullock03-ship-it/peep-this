@@ -14,6 +14,12 @@ const ago = (iso, now) => {
   return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 };
 const copyBtn = (cmd, label = "Copy") => `<button class="jump cp" data-cmd="${esc(cmd)}" aria-label="Copy: ${esc(cmd)}">${label}</button>`;
+const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : "");
+const stepRow = (s) => {
+  const link = safeUrl(s.open) ? `<a class="jump" href="${esc(s.open)}" target="_blank" rel="noopener" aria-label="Open: ${esc(s.open)}">Open</a>` : "";
+  const run = s.run ? copyBtn(s.as === "owner" ? `! ${s.run}` : s.run, s.as === "owner" ? "Copy !" : "Copy") : "";
+  return `<div class="cmd step" data-as="${s.as}"><code>${esc(s.what || "step")}</code><span class="st">${s.as === "claude" ? "Claude" : "you"}</span>${link}${run}</div>`;
+};
 const dot = (s) => `<span class="gd ${s}" title="${s}"></span>`;
 const chick = (c, pose, s = 2) => `<canvas data-px="chick" data-pose="${POSE[pose] ?? "working"}" data-color="${c}" data-style="egg" data-s="${s}"></canvas>`;
 const jump = (id) => `<button class="jump" data-cmd="/peep:hub go ${esc(id)}" title="Copy /peep:hub go ${esc(id)}" aria-label="Jump: copy /peep:hub go ${esc(id)}">Jump</button>`;
@@ -96,7 +102,7 @@ export function renderPage(m, now) {
   const chicks = m.agents.map((a) => `<div class="chick">${chick(colorOf[a.repo] ?? "yellow", a.state)}<div class="plank"></div><div class="lab"><b>${esc(a.repo)}</b><i>${esc(a.ticket)}</i></div></div>`).join("");
   const running = m.agents.filter((a) => a.state !== "done").length;
   const owed = m.owed
-    .map((o) => `<div class="o${o.age > m.staleDays ? " old" : ""}" data-id="${esc(o.id)}" data-repo="${esc(o.repo)}" data-text="${esc((o.id + " " + o.title).toLowerCase())}" data-owed="1"><span class="id">${esc(o.id)}</span><span class="pj">${esc(o.repo)}</span><span class="ti">${esc(o.title)}</span><span class="age">${o.age}d</span>${jump(o.id)}${o.commands?.length ? `<div class="cmds">${o.commands.map((c) => `<div class="cmd"><code>${esc(c)}</code>${copyBtn(c)}</div>`).join("")}</div>` : ""}</div>`)
+    .map((o) => `<div class="o${o.age > m.staleDays ? " old" : ""}" data-id="${esc(o.id)}" data-repo="${esc(o.repo)}" data-text="${esc((o.id + " " + o.title).toLowerCase())}" data-owed="1"><span class="id">${esc(o.id)}</span><span class="pj">${esc(o.repo)}</span><span class="ti">${esc(o.title)}</span><span class="age">${o.age}d</span>${jump(o.id)}${o.steps?.some((s) => !s.done) ? `<div class="cmds">${o.steps.filter((s) => !s.done).map(stepRow).join("")}</div>` : o.commands?.length ? `<div class="cmds">${o.commands.map((c) => `<div class="cmd"><code>${esc(c)}</code>${copyBtn(c)}</div>`).join("")}</div>` : ""}</div>`)
     .join("");
   const strip = (slot) => {
     const list = m.picks[slot];

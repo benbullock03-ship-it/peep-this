@@ -77,7 +77,7 @@ test("the README documents headless settings (AV-176)", () => {
 });
 
 test("hub go-all runs a whole sitting unattended (AV-179)", () => {
-  expect(hub).toMatch(/^argument-hint: "\[status\] \| go-all/m);
+  expect(hub).toMatch(/^argument-hint: .*\| go-all/m);
   const sec = hub.split("## 5. go-all")[1].split("## 4. triage")[0];
   for (const k of ["maxConcurrent", "queued", "Runs/agents/<repo>.md", "owed: you", "/code-review", "caps", "handoff of at most 25 lines", "Welsh Labour Strategy"]) expect(sec).toContain(k);
   for (const k of ["`vault`", "canvas", "`updated`", "vault.refresh", "Runs"]) expect(hub).toContain(k);
@@ -128,9 +128,15 @@ test("the page command is documented and used by go-all (AV-187)", () => {
 });
 
 test("go-all --dry prints the plan and dispatches nothing (AV-188)", () => {
-  expect(hub).toMatch(/^argument-hint: "\[status\] \| go-all \[--dry\]/m);
+  expect(hub).toMatch(/^argument-hint: .*\| go-all \[--dry\]/m);
   const sec = hub.split("## 7. Page command")[1].split("## 4. triage")[0];
   for (const k of ["hub.mjs\" plan", "`/peep:hub go-all --dry`", "nothing is dispatched", "five answers"]) expect(sec).toContain(k);
+});
+
+test("owed walk-through is documented with the step line format (AV-190)", () => {
+  expect(hub).toMatch(/^argument-hint: "\[status\] \| owed \|/m);
+  const sec = hub.split("## 8. owed")[1].split("## 4. triage")[0];
+  for (const k of ["| open: <url> | run:", "as: owner|claude", "ONE AskUserQuestion", "`! <run>`", "hub.mjs\" owed", "Never print or ask for a secret", "step titles only", "all its remaining work is owner steps"]) expect(sec).toContain(k);
 });
 
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
