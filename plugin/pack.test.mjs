@@ -33,6 +33,11 @@ test("the README documents Windows hooks (AV-170)", () => {
   expect(readme).toMatch(/Exec form/);
 });
 
+test("format-on-edit runs after Edit, Write and MultiEdit (AV-171)", () => {
+  const h = entries("PostToolUse").find((e) => e.args?.[0].endsWith("hooks/format-edit.mjs"));
+  expect(h).toMatchObject({ command: "node", matcher: "Edit|Write|MultiEdit" });
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
