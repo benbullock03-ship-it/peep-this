@@ -76,6 +76,13 @@ test("the README documents headless settings (AV-176)", () => {
   for (const k of ["permissions.denyInsteadOfPrompting", "--permission-prompts none", "CLAUDE_CODE_RETRY_WATCHDOG"]) expect(readme).toContain(k);
 });
 
+test("hub go-all runs a whole sitting unattended (AV-179)", () => {
+  expect(hub).toMatch(/^argument-hint: "\[status\] \| go-all/m);
+  const sec = hub.split("## 5. go-all")[1].split("## 4. triage")[0];
+  for (const k of ["maxConcurrent", "queued", "Runs/agents/<repo>.md", "owed: you", "/code-review", "caps", "handoff of at most 25 lines", "Welsh Labour Strategy"]) expect(sec).toContain(k);
+  for (const k of ["`vault`", "canvas", "`updated`", "vault.refresh", "Runs"]) expect(hub).toContain(k);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

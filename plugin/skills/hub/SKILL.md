@@ -2,7 +2,7 @@
 name: hub
 description: "Hub: run several repos from one session. Report project status, work a day's tasks, start named tickets with one agent per repo, triage open tickets, and open the ticket hub page. Use when the user runs /peep:hub, /peep:hub run, /peep:hub go <ids or project>, /peep:hub triage apply <id>=do|park|drop ..., or asks for the status of all projects."
 disable-model-invocation: true
-argument-hint: "[status] | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
+argument-hint: "[status] | go-all | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
 steps: [config, report, spawn, close]
 ---
 
@@ -15,6 +15,9 @@ The session you run it from holds only config; each repo's work is done by an ag
 1. Read `.peep/hub.json` in the current folder. Missing: reply `peep hub: no .peep/hub.json here.` and stop. Shape, with an example in `${CLAUDE_PLUGIN_ROOT}/hub/hub.config.example.json`:
    - Relative paths resolve against the folder holding `hub.json`.
    - `out`: where the ticket hub page goes; `home`: folder holding `.peep/hub-run.json`.
+   - `auto`: true makes `/peep:hub` with no arguments run `go-all`.
+   - `caps`: `{ "maxTurns": 150, "minutes": 90 }`, the defaults, given to every agent in an unattended run (`go-all`); attended `go` runs get none.
+   - `vault`: `{ "canvas", "distilled", "refresh", "runs" }`, the second brain's close-out targets (section 3, step 4).
    - `maxConcurrent`: most repo agents running at once, default 3.
    - `slots`: `weekday` (`repos`, `tickets`) and `saturday`, read as numbers; defaults 1 repo and 2 tickets, 3 repos. The owner's vault uses weekday 3 repos, Saturday 9.
    - per project: `name`, `repo`, `tickets` (folder, default `tickets`), `priority`, `status` (`live`, `building`), `private`, `indexCmd` (`hand` or none = no command), `fastCheck`, `fullCheck`.
@@ -54,8 +57,19 @@ After every agent has reported. An agent whose hand-back never arrived is read f
 1. Run each touched repo's `fullCheck` once, report it as a per-leg split (caused by this run vs already failing), and only then ask about a push. Never push without a yes.
 2. Results table: task, done / blocked / owner step left, commit, check result. State a failed check plainly with its decisive line. Below it, `Tweets this run:` one line per tweet in each touched repo's `.peep/tweets.md` whose ticket is one of the run's ids (`<repo> <n> <kind> <ticket> <status>`), or `none`. Private projects: count and ids only.
 3. Task app: complete only tasks that are done and verified. Title format `<Project>: <issue>`; details only the prompt to run (`/peep:hub go <id>`), plus any owner command above it.
-4. Clear the run file: write `{ "agents": [] }` to `<home>/.peep/hub-run.json`. Regenerate the ticket hub.
-5. End with a handoff under 25 lines (`/peep:packup`).
+4. When `hub.json` has `vault` (the owner's second brain): move finished cards to the done lane in `vault.canvas` with Edit; add decisions and open threads to the matching `vault.distilled` note (`<project>` filled in) and bump its `updated`; run `vault.refresh` from the vault folder; write `<vault.runs>/YYYY-MM-DD HHMM <short summary>.md` with Write (frontmatter `date`, `projects: ["[[Name]]"]`, `tickets`, `minutes`; one `## <project>` section per repo: ticket, status, commit hash, checks and result, owner steps left; private projects: ids, status and hashes only).
+5. Clear the run file: write `{ "agents": [] }` to `<home>/.peep/hub-run.json`. Regenerate the ticket hub.
+6. End with a handoff under 25 lines (`/peep:packup`).
+
+## 5. go-all (also `/peep:hub` with no arguments when `auto` is true)
+
+One whole sitting, start to finish, with no further input. Run from the vault. Steps `config`, `report`, `spawn`, `close` as above; ask nothing except an irreversible decision.
+
+1. Config (section 0), then status (section 1): regenerate the ticket hub and print the table, without asking what to start.
+2. Pick: the page's picks for today's slot (`slots.weekday` Monday to Friday, `slots.saturday` on Saturday; Sunday: weekday), skipping repos that are busy in `hub-run.json`, `triage: park|drop`, owed-to-you tickets and tickets whose dependencies are not done. Print the picks, then go. Nothing ready: say so, list what is owed to the owner, and stop at the handoff.
+3. Dispatch per section 2 steps 3 and 4: at most `maxConcurrent` repo agents, the rest `queued`, each started as one reports. Each brief is section 2 step 5 plus `caps`: "Stop and report if you pass `<maxTurns>` turns or `<minutes>` minutes." Agents follow `/peep:ticket` (red then green, `## Progress`, evidence, quiet checks, `/code-review` then `/simplify` before the commit) and write `<home>/Runs/agents/<repo>.md` first line `<ticket> | <status> | <time> | <last line>`.
+4. An agent that stops at an owner step writes a ticket with `owed: you` and the exact command; it does not wait. Never ask the owner to paste a secret. Welsh Labour Strategy sends nothing outside the machine; no push or deploy beyond what the push guard allows.
+5. Close out (section 3), reading `Runs/agents/<repo>.md` for any missing hand-back: results table, task app (complete only verified done; new items as `<Project>: <issue>` with `/peep:hub go <id>`), the `vault` steps, the Runs note, the cleared run file, a handoff of at most 25 lines.
 
 ## 4. triage apply <id>=do|park|drop ...
 
