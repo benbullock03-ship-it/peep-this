@@ -9,6 +9,7 @@ mod git;
 mod hotkey;
 mod ingest;
 mod install;
+mod hub;
 mod learned;
 mod limit;
 mod look;
@@ -318,6 +319,7 @@ pub fn run() {
             tip::dismiss_tip,
             learned::learned,
             learned::open_source,
+            hub::open_hub,
             notify::alert_prefs,
             notify::set_alert_pref,
             setup::repo_prefs,
@@ -376,6 +378,7 @@ pub fn run() {
                 })
             });
             tickets::spawn(Arc::clone(&store));
+            hub::spawn(Arc::clone(&store));
             // Last: creating a webview pumps messages, so the main page runs from here on, and
             // an emit made on this thread before `setup` returns never reaches it (AV-47).
             flyout::setup(app)?;

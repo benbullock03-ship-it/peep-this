@@ -174,7 +174,15 @@ export type Repo = {
 /** tickets.rs `ArcLine`: `open` counts open, doing and done; `parked` blocked and deferred; `last` is the newest closed file. */
 export type ArcLine = { closed: number; open: number; parked: number; last?: { id: string; title: string } };
 
+/** src-tauri/src/hub.rs: the hub view's data; absent without a hub config (AV-162). */
+export type HubAgent = { repo: string; ticket: string; state: "working" | "done" | "red" | "needs you" | string; lastCommit: string };
+export type HubOwed = { id: string; title: string; repo: string; age: number; anchor: string };
+export type HubHawk = { lit: boolean; highs: number; failed: boolean; lastRun?: string; pushesToday: number; page: string };
+export type Hub = { session: string; agents: HubAgent[]; owed: HubOwed[]; staleDays: number; page: string; hawk?: HubHawk };
+
 export type Snapshot = {
+  /** The hub session's chicks, owed bell and Hawk mark; optional like `repos`. */
+  hub?: Hub;
   sessions: Session[];
   rateLimits?: RateLimits;
   integration: "installed" | "missing" | "outdated";

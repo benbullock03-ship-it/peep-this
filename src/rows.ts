@@ -7,15 +7,17 @@ import { openFacts } from "./details";
 import { DRIVE_FRAME_MS, FINISH_HOLD_MS, finishedOn, pipClasses, STEP_CHANGE_MS, type Drive } from "./drive";
 import { clashLinks, clashTags, EMOTES, type Emote } from "./emote";
 import { createHousePeep, HOUSE_SIZE_PANEL, houseShown, houseSign, START_CMD } from "./house";
+import { createHubBlock, needsYou, type HubActions } from "./hubView";
 import { createKids, type KidsRender } from "./kidRows";
 import { limitWarning, type LimitWarning } from "./limits";
-import type { RateLimits, Repo, RepoTicket, RuleOffer, Session, Snapshot, State, TrailEntry } from "./model";
+import type { Hub, RateLimits, Repo, RepoTicket, RuleOffer, Session, Snapshot, State, TrailEntry } from "./model";
 import { MOTION_MS, motionMs, reducedMotion } from "./motion";
 import { requestFocus, toRowView, type IdentityOf, type OnFocus, type RowView } from "./rowView";
 import { createOffers, type AnswerOffer } from "./ruleOffer";
 import { createShelf } from "./shelf";
 import { createShells, type ShellsRender } from "./shellRows";
 import { sortSessions } from "./sort";
+import { STATE_LABEL } from "./stateMeta";
 import { entryTitle, markOf, shownTarget, trailKey } from "./trail";
 import { createTray, jumpCommand, type Jump } from "./tray";
 
@@ -84,6 +86,8 @@ type Row = {
   offers?: (offers: readonly RuleOffer[]) => void;
   kids: KidsRender;
   shells: ShellsRender;
+  /** AV-162: chicks, owed bell and Hawk mark under the hub session's peep. */
+  hub: ReturnType<typeof createHubBlock>;
   /** Red dot on the peep for a failed shell; survives the chip folding and the row closing. */
   fail: HTMLElement;
   /** `?` chips beside the state chips, [closed, open]. */
@@ -166,7 +170,7 @@ function createFacts(jump: Jump, withEnd: boolean): Facts {
   return { el: box, since, model, kind, branch, tool, ctx, ctxValue, cwd, trail, trailKey: "-", clearHint: tray.clear, out: tray.out, shelf: shelf.render, arc: arc.render, end };
 }
 
-function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, withEnd = false): Row {
+function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, withEnd = false, openHub?: HubActions["open"]): Row {
   const item = el("div", "ps-item");
   item.dataset.id = s.id;
 
@@ -225,6 +229,7 @@ function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, wi
   kidsHost.hidden = true;
   const shellsHost = el("div", "ps-kids ps-shells", item);
   shellsHost.hidden = true;
+  const hubHost = el("div", "ps-hub", item);
   const fail = el("span", "ps-fail", peepWrap);
   fail.hidden = true;
   return {
@@ -245,6 +250,7 @@ function createRow(s: Session, jump: Jump, decide?: Decide, rules?: RowRules, wi
     offers,
     kids: createKids(kidsHost, decide),
     shells: createShells(shellsHost),
+    hub: createHubBlock(hubHost, { jump, open: openHub ?? (() => {}) }),
     fail,
     unknowns: [unknown, openUnknown],
     nudge,
@@ -527,6 +533,7 @@ export function createList(
   onEnd?: EndSession,
   onDismissTip?: (sessionId: string) => Promise<unknown>,
   onInstall?: () => Promise<unknown>,
+  onOpenHub?: HubActions["open"],
 ) {
   const list = el("div", "list", root);
   const empty = el("div", "empty", root);
@@ -730,6 +737,7 @@ export function createList(
   });
 
   let repos: readonly Repo[] = [];
+  let hub: Hub | undefined;
   let limit: LimitWarning | null = null;
   /** `nextRepos`, `nextLimits` and `nextIntegration` omitted keep the last ones, for re-renders that only carry sessions; null limits clear. */
   function render(
@@ -737,8 +745,10 @@ export function createList(
     nextRepos?: readonly Repo[],
     nextLimits?: RateLimits | null,
     nextIntegration?: Snapshot["integration"],
+    nextHub?: Hub | null,
   ) {
     if (nextRepos) repos = nextRepos;
+    if (nextHub !== undefined) hub = nextHub ?? undefined;
     if (nextIntegration && nextIntegration !== integration) {
       integration = nextIntegration;
       fillHouse();
@@ -754,7 +764,7 @@ export function createList(
       seen.add(s.id);
       let r = rows.get(s.id);
       if (!r) {
-        r = createRow(s, jumpFor(s.id), onDecide, rules, !!onEnd);
+        r = createRow(s, jumpFor(s.id), onDecide, rules, !!onEnd, onOpenHub);
         if (r.facts.end) bindEnd(r, r.facts.end);
         rows.set(s.id, r);
         enter(r.el, firstRender ? Math.min(seen.size - 1, MAX_STAGGER) * STAGGER_MS : 0);
@@ -767,8 +777,15 @@ export function createList(
       }
       if (s.mood !== "yawn") snoozed.delete(s.id);
       if (s.tip !== dismissed.get(s.id) && s.unlock !== dismissed.get(s.id)) dismissed.delete(s.id);
-      const view = toRowView(s, identityOf, now, snoozed.has(s.id), tags.get(s.id), limit, dismissed.get(s.id), r.repo?.setup);
+      let view = toRowView(s, identityOf, now, snoozed.has(s.id), tags.get(s.id), limit, dismissed.get(s.id), r.repo?.setup);
+      const mine = hub?.session === s.id ? hub : undefined;
+      const asking = mine ? needsYou(mine.agents) : [];
+      if (asking.length && !view.attention) {
+        const text = asking.length === 1 ? `${asking[0].ticket} needs you` : `${asking.length} agents need you`;
+        view = { ...view, state: "waiting", label: STATE_LABEL.waiting, attention: true, bubble: { text }, say: text };
+      }
       updateRow(r, view);
+      r.hub(mine);
       const kids = r.kids(s, view.color, now);
       const shellFold = r.shells(s, now).foldAt;
       for (const at of [kids.foldAt, shellFold]) if (at !== null && (foldAt === null || at < foldAt)) foldAt = at;

@@ -1,0 +1,8 @@
+{
+  "agents": [
+    { "repo": "datamapuk", "ticket": "S-317", "state": "working", "lastCommit": "" },
+    { "repo": "Hawk", "ticket": "HK-18", "state": "red", "lastCommit": "abc1234" },
+    { "repo": "TIM", "state": "needs you", "lastCommit": "def5678" },
+    { "repo": "Siambr", "ticket": "T-76", "state": "needs you", "lastCommit": "0a1b2c3" }
+  ]
+}

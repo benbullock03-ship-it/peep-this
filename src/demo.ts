@@ -1,5 +1,5 @@
 import { EARNED_ACCESSORIES, type Identity } from "./identity";
-import type { Agent, ClosedSession, Digest, LastTool, Mood, PendingApproval, Repo, RepoTicket, Session, Shell, Snapshot, State, Tip } from "./model";
+import type { Agent, ClosedSession, Digest, Hub, HubAgent, LastTool, Mood, PendingApproval, Repo, RepoTicket, Session, Shell, Snapshot, State, Tip } from "./model";
 
 // The six mock agents from the "In a monitor" section of design/peep-this.dc.html.
 const AGENTS: { name: string; identity: Identity; tool: LastTool & { target: string }; state: State }[] = [
@@ -394,6 +394,38 @@ function closedFrom([name, state, agoM, bubble, ticket, flags]: ClosedSeed, i: n
 }
 
 /** `?demo&closed=none|one|many|long`: empty, one row, the design's six, or twenty with an overlong first row. Default many. */
+/** `?hub` mock for the widget's hub view: chicks, owed bell and Hawk mark under the first session. `attn`: a chick needs you; `calm`: nothing owed, Hawk unlit; `nohawk`: no Hawk mark. */
+export function demoHub(session: string, mode: string | null): Hub {
+  const agents: HubAgent[] =
+    mode === "attn"
+      ? [
+          { repo: "datamapuk", ticket: "S-317", state: "working", lastCommit: "" },
+          { repo: "Hawk", ticket: "HK-18", state: "working", lastCommit: "a1b2c3d" },
+          { repo: "TIM", ticket: "TIM-36", state: "needs you", lastCommit: "9f8e7d6" },
+        ]
+      : [
+          { repo: "datamapuk", ticket: "S-317", state: "done", lastCommit: "5c4b3a2" },
+          { repo: "Hawk", ticket: "HK-18", state: "red", lastCommit: "a1b2c3d" },
+          { repo: "TIM", ticket: "TIM-36", state: "working", lastCommit: "" },
+        ];
+  const calm = mode === "calm";
+  return {
+    session,
+    agents: calm ? agents.map((a) => ({ ...a, state: "working" })) : agents,
+    owed: calm
+      ? []
+      : [
+          { id: "S-298", title: "Sign off CSV schema", repo: "datamapuk", age: 17, anchor: "Tickets.html#t-S-298" },
+          { id: "TIM-31", title: "Pick the basemap", repo: "TIM", age: 9, anchor: "Tickets.html#t-TIM-31" },
+          { id: "HK-12", title: "Review auto-push rule", repo: "Hawk", age: 4, anchor: "Tickets.html#t-HK-12" },
+          { id: "SB-10", title: "Peep ticket hub decisions", repo: "Siambr", age: 1, anchor: "Tickets.html#t-SB-10" },
+        ],
+    staleDays: 14,
+    page: "C:/demo/Tickets.html",
+    hawk: mode === "nohawk" ? undefined : { lit: !calm, highs: calm ? 0 : 2, failed: false, lastRun: "2026-12-13T07:30:00Z", pushesToday: calm ? 0 : 1, page: "C:/demo/hawk.html" },
+  };
+}
+
 export function demoClosed(now: number, mode: string | null): ClosedSession[] {
   if (mode === "none") return [];
   if (mode === "one") return [closedFrom(CLOSED[0], 0, now)];

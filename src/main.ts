@@ -2,7 +2,7 @@ import "./vendor/peep.js";
 import { renderAccessoryCheck } from "./accessories";
 import { createBanner, type TrayResult } from "./banner";
 import { createClosedShelf } from "./closedShelf";
-import { demoClosed, demoDecide, demoDigest, demoEnd, demoIdentity, demoLimits, demoSnapshot, demoStep, demoTips, demoUnlock } from "./demo";
+import { demoClosed, demoDecide, demoDigest, demoEnd, demoHub, demoIdentity, demoLimits, demoSnapshot, demoStep, demoTips, demoUnlock } from "./demo";
 import { NUDGE_RANGE } from "./emote";
 import { flyWants, pruneDismissed, type Dismissed } from "./flyout";
 import { boxOf, clearFold, painted, playFold, showBeacon, viewportIs, type Box, type FoldGeometry } from "./fold";
@@ -268,6 +268,7 @@ function runDemo() {
     return lim?.length === 2 ? demoLimits(t, lim[0], lim[1], now) : t;
   };
   let snap = withLimits(demoSnapshot(Date.now()), Date.now());
+  if (params.has("hub")) snap = { ...snap, hub: demoHub(snap.sessions[0].id, params.get("hub")) };
   let inbox: ReturnType<typeof mountInbox> | null = null;
   let saved: Looks = {};
   let redraw = () => {};
@@ -390,7 +391,7 @@ function runDemo() {
     );
     renderDigest(demoDigest(snap, Date.now()));
   }
-  render(snap.sessions, snap.repos, snap.rateLimits ?? null);
+  render(snap.sessions, snap.repos, snap.rateLimits ?? null, undefined, snap.hub ?? null);
   renderStrip(snap.sessions);
   renderClosed(closed, liveIds(snap.sessions));
   inbox.sync(snap.sessions);
@@ -458,6 +459,7 @@ async function runLive() {
     (id) => invoke<boolean>("end_session", { sessionId: id }),
     (id) => invoke("dismiss_tip", { sessionId: id }),
     () => invoke("install_integration"),
+    (what, anchor) => void invoke("open_hub", { what, anchor }).catch((err) => console.error("peepthis: open_hub failed", err)),
   );
   const renderStrip = createStrip(stripEl, stripActions, looks.identityOf);
   const renderClosed = createClosedShelf(root, undefined, looks.forCwd);
@@ -596,7 +598,7 @@ async function runLive() {
     sessions = snap.sessions;
     if (looks.setUnlocked(snap.unlocked ?? [])) lookChanged();
     toastIcons(snap.sessions, looks.identityOf);
-    renderList(snap.sessions, snap.repos ?? [], snap.rateLimits ?? null, snap.integration);
+    renderList(snap.sessions, snap.repos ?? [], snap.rateLimits ?? null, snap.integration, snap.hub ?? null);
     renderStrip(snap.sessions);
     renderClosed(snap.closed ?? [], liveIds(snap.sessions));
     flySessions = snap.sessions;

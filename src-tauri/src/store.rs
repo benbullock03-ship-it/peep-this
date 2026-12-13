@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::away;
 use crate::closed;
 use crate::earned;
+use crate::hub::Hub;
 use crate::learned;
 use crate::limit;
 use crate::mood::{self, Mood};
@@ -53,6 +54,9 @@ pub struct Snapshot {
     pub closed: Vec<closed::Entry>,
     /// Earned accessories the peep picker offers (AV-115).
     pub unlocked: Vec<String>,
+    /// The hub view's data; absent without a hub config (AV-162).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hub: Option<Hub>,
 }
 
 struct Inner {
@@ -61,6 +65,7 @@ struct Inner {
     integration: Integration,
     repos: Vec<Repo>,
     closed: Vec<closed::Entry>,
+    hub: Option<Hub>,
     dirty: bool,
     /// Sessions that entered `waiting` during the current mutation; drained outside the lock.
     entered: Vec<Session>,
@@ -93,6 +98,7 @@ impl Inner {
             repos: self.repos.clone(),
             closed: self.closed.clone(),
             unlocked: self.learned.unlocked.clone(),
+            hub: self.hub.clone(),
         }
     }
 
@@ -127,6 +133,7 @@ impl Store {
                 integration: Integration::Missing,
                 repos: Vec::new(),
                 closed: Vec::new(),
+                hub: None,
                 dirty: false,
                 entered: Vec::new(),
                 ended: Vec::new(),
@@ -388,6 +395,14 @@ impl Store {
             }
             inner.repos = repos;
             refresh_moods(inner, now) | changed | unlocked
+        });
+    }
+
+    pub fn set_hub(&self, hub: Option<Hub>) {
+        self.mutate(|inner| {
+            let changed = inner.hub != hub;
+            inner.hub = hub;
+            changed
         });
     }
 
@@ -1190,8 +1205,10 @@ mod tests {
             repos: vec![],
             closed: vec![],
             unlocked: vec![],
+            hub: None,
         };
         let v = serde_json::to_value(snap).unwrap();
+        assert!(v.get("hub").is_none(), "no hub config, no hub key");
         assert_eq!(v["rateLimits"]["fiveHourPct"], 42.0);
         assert_eq!(v["rateLimits"]["sevenDayPct"], 18.0);
         assert_eq!(v["rateLimits"]["fiveHourResetsAt"], 7);
