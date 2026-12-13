@@ -31,17 +31,20 @@ Then print the same list in a reply line that starts `Checks:`. Do not commit ye
 ## 3. Build
 
 - Do what the ticket's checklist says, nothing beyond it.
+- A reader or parser starts from a real file: save one as a fixture, write one test against it, run that test alone, then wire the reader in.
+- A test with a loop or random input carries a timeout and a fixed seed.
+- Run the tests of every module touched, and any test that greps a string you changed, before the setup's `build`.
 - Run the setup's `build` after each meaningful step. Fix what you broke; name what was already broken, do not fix it.
 - UI changed and the setup has a `url`: run `/peep:shoot` on what changed before calling it done.
 
 ## 4. Check
 
-Run the setup's `test` once the build is finished. Name each failure as one of:
+Start the setup's `test` once, in the background, when the build is finished; keep on with ticket notes meanwhile. Name each failure as one of:
 - new (yours): fix it;
 - known: fails the same way on a clean `HEAD`;
 - another session's: caused by an uncommitted file that is not yours; name the file, do not fix it.
 
-A proof that rests on what the owner sees (a prompt, a page in their browser) is not proven by a command returning: put it under owed.
+A proof that rests on what the owner sees (a prompt, a page in their browser) is not proven by a command returning. First try it without the owner (fetch the live page, drive it with the Playwright MCP); only what is left goes under owed, as exact steps.
 
 ## 5. Finish
 
@@ -49,6 +52,6 @@ A proof that rests on what the owner sees (a prompt, a page in their browser) is
 2. Answer each check under `## Checks` in place: replace `open` with `pass`, `fail` or `owed to the owner`, and the evidence with what answered it. A check added after the work started is marked `(added)`.
 3. No check is `fail` and "Done when" fully met: add `## Done <YYYY-MM-DD>` naming what in the tree proves it (file, test, command), then set `status: done`.
    Any `fail`, or not fully met: add `## Owed before done` with exactly what is missing, and leave `status: doing`. `owed to the owner` checks go under `## Owed before done` too.
-4. Run the setup's `index` command, if any.
+4. Run the setup's `index` command, if any. If the generated index already holds another session's uncommitted changes, do not run it: leave the file and say in the commit body and the report that the index drifts on this ticket's row until that session regenerates.
 5. Stage only this ticket's files by name, plus the ticket and the index file. Check `git log --oneline -1` again; if the branch moved, look at what landed first.
 6. Commit `<id>: <short summary>`.

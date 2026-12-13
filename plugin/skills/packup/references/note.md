@@ -5,6 +5,7 @@
 ```
 Pack Up note, <YYYY-MM-DD>. Carry on from here.
 Repo: <path>, branch <name> at <short hash>. Nothing pushed. (or: pushed to <remote/branch>)
+Load: <skill names the next step needs, or "none">
 In progress: <ticket id> <title> (<status>), or "none"
 Left to do on it: <one line, or "none">
 Parked, touched this session: <id> (<status>): <reason>; wakes <wake>   one line each, or "none"

@@ -36,7 +36,7 @@ No agents; cheap reads. Step `report`.
 5. Each brief holds:
    - The repo path, its tickets folder and the ticket ids in order.
    - "To update the INDEX run `<indexCmd>`" (`hand`: edit the row by hand; none: no INDEX).
-   - "Read the repo's CLAUDE.md, then follow the `ticket` skill for each ticket: read it and its dependencies, build, run `<fastCheck>` after each ticket (a red fast check stops that ticket), set status, update the INDEX, one commit per ticket with only its hunks. Check branch and `git status` first: another session's uncommitted work is never staged."
+   - "Read the repo's CLAUDE.md, then follow `/peep:ticket <id>` for each ticket (and `/peep:shoot` for any UI change, `/peep:packup` for its handoff): read it and its dependencies, build, run `<fastCheck>` after each ticket (a red fast check stops that ticket), set status, update the INDEX, one commit per ticket with only its hunks. Check branch and `git status` first: another session's uncommitted work is never staged."
    - "No push, deploy, release or secret handling. Never ask the owner to paste a secret into chat. If a step needs the owner, stop there and report the exact command for them to run with `!`."
    - Private projects: "Nothing from this repo goes to any outside service, artifact, web tool or task app beyond a task title and ticket id."
    - "Report under 15 lines: ticket, status, commit hash, checks run and result, owner steps left."
