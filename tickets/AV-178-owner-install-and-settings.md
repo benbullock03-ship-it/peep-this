@@ -15,6 +15,19 @@ Sources: AV-157, AV-158, AV-167, AV-176, AV-177.
 ## Progress
 
 - 13 Dec: written; nothing run.
+- 13 Dec, late (hub session):
+  - Done:
+    - Step 1: plugin installed from the local marketplace (`claude plugin list` shows peep 0.1.0, read from plugin/).
+    - Steps 3, 4 and 8: `setx` for CLAUDE_CODE_GIT_BASH_PATH, CLAUDE_CODE_GOAL_CHECKIN_MINUTES=10 and PEEP_HUB_JSON (verified in the user environment).
+    - Step 5: headless part done; the morning brief passes `--permission-prompts none`.
+    - Step 7: the morning brief lists Runs/overnight and Runs/agents first lines (vault 4dcac82).
+    - Step 10: hook done (vault SB-27).
+  - Left:
+    - Step 2: live push-guard check in an interactive session.
+    - Step 6: the pointer swap, after one real /peep:hub run.
+    - Step 8: `branchProtection` flags, once protection is on.
+    - Step 9: needs a push.
+    - Step 10: the `out` switch, when the owner likes the page.
 
 ## Steps
 
