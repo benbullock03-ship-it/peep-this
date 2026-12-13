@@ -37,7 +37,7 @@ Big Peep reads, orders, briefs, watches, reviews and commits. Little peeps build
 
 ## 3. Close a wave (step `review`, once per wave)
 
-1. Read each report, then the diff. The report is a claim; the diff is the evidence. Run the little peep's tests yourself.
+1. Read each report (a little peep that handed back nothing: read `.peep/reports/<id>.md`), then the diff. The report is a claim; the diff is the evidence. Run the little peep's tests yourself.
 2. Run the setup's `build` over the whole tree. A failure traced to a ticket goes back to its little peep; one that was there before the wave is named, not fixed.
 3. A little peep that reported blocked: park its ticket per park.md with the reason and wake it gave. Tickets later in the batch that depend on it are parked too: `wake: ticket:<it>`.
 4. Status from the ticket's "Done when", not the report: every clause met, `## Done <YYYY-MM-DD>` and `done`; else `## Owed before done` and leave `doing`.
