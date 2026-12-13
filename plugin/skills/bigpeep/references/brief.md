@@ -21,7 +21,7 @@ If Big Peep asks for a status, answer in one line with SendMessage to "main" and
 Checks print a few lines and one ERROR line, full output to a log file (.peep/logs/); read the log only on a failure.
 Keep `## Progress` in the ticket current. A bug fix goes red then green: failing test first, then the fix.
 Report: files changed, checklist status, build and test result, what is owed, decisions taken. Evidence for each claim: the command, its decisive line, screenshot paths.
-Write the report to .peep/reports/<ticket id>.md with Write before you hand back (never commit it), then hand back the same text.
+Write the report to .peep/reports/<ticket id>.md with Write before you hand back (never commit it), then hand back the same text. Its first line is exactly `<ticket> | <status> | <time> | <last line>` (time `YYYY-MM-DD HH:MM`).
 ```
 
 - Name each little peep after its ticket id, so status asks and the report line up.

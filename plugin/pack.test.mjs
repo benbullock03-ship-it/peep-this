@@ -88,4 +88,5 @@ test("agents write their report to a file before handing back (AV-164)", () => {
   expect(brief).toContain(".peep/reports/<ticket id>.md");
   expect(read("./skills/bigpeep/SKILL.md")).toContain(".peep/reports/<id>.md");
   expect(read("../.gitignore")).toContain(".peep/reports/");
+  for (const text of [hub, brief]) expect(text).toContain("`<ticket> | <status> | <time> | <last line>`");
 });

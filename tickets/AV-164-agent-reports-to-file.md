@@ -14,6 +14,7 @@ depends: [AV-158]
 - [x] Close-out reads the file when the hand-back is missing
 - [x] Welsh Labour Strategy reports hold ids, status and hashes only
 - [x] Eval or test over the brief text
+- [x] Line-oriented (owner, 13 Dec; the vault's ticket page SB-22 reads it): first line `<ticket> | <status> | <time> | <last line>`
 
 ## Progress
 
