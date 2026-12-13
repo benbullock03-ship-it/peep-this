@@ -2,7 +2,7 @@
 name: hub
 description: "Hub: run several repos from one session. Report project status, work a day's tasks, start named tickets with one agent per repo, triage open tickets, and open the ticket hub page. Use when the user runs /peep:hub, /peep:hub run, /peep:hub go <ids or project>, /peep:hub triage apply <id>=do|park|drop ..., or asks for the status of all projects."
 disable-model-invocation: true
-argument-hint: "[status] | go-all | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
+argument-hint: "[status] | go-all [--dry] | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
 steps: [config, report, spawn, close]
 ---
 
@@ -91,6 +91,10 @@ In the last 15 minutes of a sitting, hand the idle capacity to report-only agent
 ## 7. Page command
 
 `node "${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs" page [config]` regenerates the ticket page (and `owed.json` and the page's `.stamp.js`, which makes an open page reload). The config is the argument, else `PEEP_HUB_JSON`, else `.peep/hub.json`. `--no-gh` skips the `gh` calls for PRs and branch protection (about 30 s for nine repos) and is the form for hooks and the vault refresh. `go-all` runs the full form at the start and at close-out, and `--no-gh` after each agent finishes.
+
+`node "${CLAUDE_PLUGIN_ROOT}/hub/hub.mjs" plan [config] [--all|--slot]` prints the go-all work list from the same data: the repos that start now (up to `maxConcurrent`) and the queued ones with their ready tickets in priority order, then what is skipped and why (owed to the owner, blocked by an owner step, `doing` elsewhere, parked or dropped, repo already running), tickets that come later, and tickets still missing the five answers. All mode when `auto` is true or `--all`; `--slot` sizes it to the weekday slot. Private repos show ids only.
+
+`/peep:hub go-all --dry` runs exactly that command and prints its output as the whole reply: nothing is dispatched, nothing is written, no page is regenerated.
 
 ## 4. triage apply <id>=do|park|drop ...
 

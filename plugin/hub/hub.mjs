@@ -14,6 +14,7 @@ const SKIP = new Set(["INDEX.md", "RUN-PROMPT.md", "README.md"]);
 const ID = /[A-Z]+-\d+|\d+/g;
 const MARKS = new Set(["do", "park", "drop"]);
 const DAY = 86400000;
+const FIVE = ["Done when", "Self-check", "May touch", "Stops at", "Signs off"];
 
 export const natural = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
@@ -74,6 +75,7 @@ export function readTickets(folder, now) {
     out.push({
       id, status, depends: deps, title: fm.title || heading || id,
       owedYou, mtime: statSync(file).mtimeMs,
+      answers: FIVE.every((l) => text.includes(`**${l}:**`)),
       progress: IN_PROGRESS.has(status) ? progressExcerpt(text) : [],
       commands: owedYou ? ownerCommands(text) : [],
       triage: MARKS.has(fm.triage) ? fm.triage : "",
@@ -131,6 +133,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
         waitsOn: NOT_READY.has(t.status) && !waitsOn.length ? [t.status] : waitsOn,
         agent: running.get(t.id)?.state ?? "",
         commands: minimal ? [] : t.commands,
+        answers: t.answers,
       };
     });
     rows.sort((a, b) => b.inProgress - a.inProgress || natural(a.id, b.id));
@@ -181,12 +184,68 @@ export function generate(configPath, now = new Date(), io = {}) {
   return { cfg, model };
 }
 
+/**
+ * The go-all work list from the page's model: ready tickets in priority order, who is skipped and why, and the agent waves.
+ * Private repos show ids only. `all` ignores the slot sizes.
+ */
+export function plan(model, { all = true } = {}) {
+  const owedIds = new Set(model.owed.map((o) => o.id));
+  const busy = new Set(model.busy);
+  const repos = [];
+  const skipped = { owed: [], blocked: [], doing: [], triage: [], busy: [] };
+  const later = [];
+  const noAnswers = [];
+  const slotLimit = all ? Infinity : model.slots.weekday.tickets;
+  for (const p of model.projects) {
+    const label = (r) => ({ id: r.id, title: p.minimal ? "" : r.title, repo: p.name });
+    const work = [];
+    for (const r of p.rows) {
+      if (r.owed) skipped.owed.push({ ...label(r), age: r.age });
+      else if (r.triage === "park" || r.triage === "drop") skipped.triage.push({ ...label(r), why: r.triage });
+      else if (r.inProgress) skipped.doing.push(label(r));
+      else if (r.ready) work.push(r);
+      else if (r.waitsOn.some((w) => owedIds.has(w))) skipped.blocked.push({ ...label(r), why: r.waitsOn.filter((w) => owedIds.has(w)).join(", ") });
+      else later.push({ ...label(r), why: r.waitsOn.join(", ") });
+    }
+    if (!work.length) continue;
+    if (busy.has(p.name)) { skipped.busy.push({ repo: p.name, ids: work.map((r) => r.id) }); continue; }
+    const tickets = work.slice(0, slotLimit).map(label);
+    for (const r of work.slice(0, slotLimit)) if (!r.answers) noAnswers.push(r.id);
+    repos.push({ repo: p.name, priority: p.priority, tickets });
+  }
+  const cap = model.maxConcurrent;
+  if (!all) repos.length = Math.min(repos.length, model.slots.weekday.repos);
+  return { all, cap, repos, waves: { now: repos.slice(0, cap), queued: repos.slice(cap) }, skipped, later, noAnswers, count: repos.reduce((n, r) => n + r.tickets.length, 0) };
+}
+
+const line = (t) => (t.title ? `${t.id} ${t.title}` : t.id);
+
+export function formatPlan(p) {
+  const out = [`go-all plan (${p.all ? "all mode" : "slot mode"}): ${p.count} ready ticket${p.count === 1 ? "" : "s"} in ${p.repos.length} repo${p.repos.length === 1 ? "" : "s"}, ${p.cap} agents at once`];
+  const wave = (name, list) => {
+    out.push(`${name}${list.length ? "" : ": none"}`);
+    for (const r of list) out.push(`  ${r.repo} (P${r.priority}): ${r.tickets.map(line).join("; ")}`);
+  };
+  wave("starts now:", p.waves.now);
+  if (p.waves.queued.length) wave("queued, each starts when an agent finishes:", p.waves.queued);
+  const sk = (name, list, f) => list.length && out.push(`${name}:`, ...list.map((t) => `  ${f(t)}`));
+  sk("skipped, owed to the owner", p.skipped.owed, (t) => `${line(t)} [${t.repo}, ${t.age}d]`);
+  sk("skipped, blocked by an owner step", p.skipped.blocked, (t) => `${line(t)} [${t.repo}] waits on ${t.why}`);
+  sk("skipped, in hand elsewhere (doing)", p.skipped.doing, (t) => `${line(t)} [${t.repo}]`);
+  sk("skipped, parked or dropped on the page", p.skipped.triage, (t) => `${line(t)} [${t.repo}] ${t.why}`);
+  sk("skipped, a repo agent is already running", p.skipped.busy, (t) => `${t.repo}: ${t.ids.join(", ")}`);
+  if (p.later.length) out.push(`later, as their dependencies finish: ${p.later.length} (${p.later.slice(0, 8).map((t) => t.id).join(", ")}${p.later.length > 8 ? ", ..." : ""})`);
+  if (p.noAnswers.length) out.push(`fill in the five answers first (/peep:ticket refuses these): ${p.noAnswers.join(", ")}`);
+  return out.join("\n");
+}
+
 /** `page [config]`, or the older bare `<config.json>`; config falls back to `PEEP_HUB_JSON`, then `.peep/hub.json`. */
 export function parseArgs(args, env = process.env) {
-  const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all") };
+  const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all"), slot: args.includes("--slot") };
   const rest = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--now");
-  const command = rest[0] === "page" ? "page" : rest[0]?.endsWith(".json") ? "page" : "";
-  const config = rest[0] === "page" ? rest[1] : rest[0];
+  const named = rest[0] === "page" || rest[0] === "plan";
+  const command = named ? rest[0] : rest[0]?.endsWith(".json") ? "page" : "";
+  const config = named ? rest[1] : rest[0];
   return { command, config: config ?? env.PEEP_HUB_JSON ?? ".peep/hub.json", flags };
 }
 
@@ -195,6 +254,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { command, config, flags } = parseArgs(args);
   if (!command) { console.error("usage: node plugin/hub/hub.mjs page [config.json] [--no-gh] [--now <iso>]"); process.exit(2); }
   const now = flags.now ? new Date(flags.now) : new Date();
+  if (command === "plan") {
+    const cfg = loadConfig(config);
+    const model = buildModel(cfg, now);
+    console.log(formatPlan(plan(model, { all: flags.slot ? false : cfg.auto === true || flags.all })));
+    process.exit(0);
+  }
   const { cfg, model } = generate(config, now, flags.noGh ? {} : { gh: ghGate });
   console.log(`${cfg.out}: ${model.projects.reduce((n, p) => n + p.rows.length, 0)} open tickets, ${model.owed.length} owed to you`);
 }

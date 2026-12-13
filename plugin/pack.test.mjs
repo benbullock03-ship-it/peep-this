@@ -127,6 +127,12 @@ test("the page command is documented and used by go-all (AV-187)", () => {
   expect(hub).toContain("page --no-gh");
 });
 
+test("go-all --dry prints the plan and dispatches nothing (AV-188)", () => {
+  expect(hub).toMatch(/^argument-hint: "\[status\] \| go-all \[--dry\]/m);
+  const sec = hub.split("## 7. Page command")[1].split("## 4. triage")[0];
+  for (const k of ["hub.mjs\" plan", "`/peep:hub go-all --dry`", "nothing is dispatched", "five answers"]) expect(sec).toContain(k);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
