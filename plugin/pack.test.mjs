@@ -23,6 +23,10 @@ test("SessionStart re-injects the ticket on compact only (AV-168)", () => {
   expect(h).toMatchObject({ command: "node", matcher: "compact" });
 });
 
+test.each(["hub", "bigpeep", "coderot"])("%s is owner-invoked only (AV-169)", (name) => {
+  expect(read(`./skills/${name}/SKILL.md`).split(/\r?\n---/)[0]).toMatch(/^disable-model-invocation: true$/m);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

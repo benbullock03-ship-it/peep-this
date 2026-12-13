@@ -1,6 +1,7 @@
 ---
 name: hub
 description: "Hub: run several repos from one session. Report project status, work a day's tasks, start named tickets with one agent per repo, triage open tickets, and open the ticket hub page. Use when the user runs /peep:hub, /peep:hub run, /peep:hub go <ids or project>, /peep:hub triage apply <id>=do|park|drop ..., or asks for the status of all projects."
+disable-model-invocation: true
 argument-hint: "[status] | run [today|tomorrow|<date>] | go <project or ticket ids> | triage apply <id>=do|park|drop ..."
 steps: [config, report, spawn, close]
 ---
