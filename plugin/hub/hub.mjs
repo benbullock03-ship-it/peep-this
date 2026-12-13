@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentBoard, checkLog, doneThisWeek, ghGate, ownerCommands, progressExcerpt, readReports, staleProgress } from "./extras.mjs";
+import { agentBoard, checkLog, doneThisWeek, ghGate, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { renderPage } from "./page.mjs";
 
 const CLOSED = new Set(["done", "frozen", "deferred", "withdrawn", "superseded", "complete", "closed", "archived"]);
@@ -71,13 +71,17 @@ export function readTickets(folder, now) {
     let deps = fm.depends || text.match(/^\*\*Blocked by:\*\*\s*(.+)$/m)?.[1] || "";
     deps = deps.split("#")[0].replace(/\([^)]*\)/g, "").match(ID) ?? [];
     const heading = text.match(/^#\s+(.+)$/m)?.[1]?.replace(new RegExp(`^${id}\\s*[:\\u2014-]\\s*`), "");
-    const owedYou = status === "ready-for-human" || ["you", "owner"].includes(fm.owed?.toLowerCase());
+    const steps = parseOwnerSteps(text);
+    const bodyStatus = text.match(/^\*\*Status:\*\*\s*(.+)$/m)?.[1] ?? "";
+    const bodyOwed = /\bowed to (you|the owner)\b/i.test(bodyStatus) || /^\*\*Owed:\*\*\s*(you|owner)\b/im.test(text);
+    const owedYou = status === "ready-for-human" || bodyOwed || ["you", "owner"].includes(fm.owed?.toLowerCase()) || (!CLOSED.has(status) && steps.some((s) => !s.done));
     out.push({
       id, status, depends: deps, title: fm.title || heading || id,
       owedYou, mtime: statSync(file).mtimeMs,
       answers: FIVE.every((l) => text.includes(`**${l}:**`)),
       progress: IN_PROGRESS.has(status) ? progressExcerpt(text) : [],
       commands: owedYou ? ownerCommands(text) : [],
+      steps: owedYou ? steps : [],
       triage: MARKS.has(fm.triage) ? fm.triage : "",
       age: CLOSED.has(status) ? 0 : bornDays(file, now),
     });
@@ -133,6 +137,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
         waitsOn: NOT_READY.has(t.status) && !waitsOn.length ? [t.status] : waitsOn,
         agent: running.get(t.id)?.state ?? "",
         commands: minimal ? [] : t.commands,
+        steps: minimal ? t.steps.map((s) => ({ ...s, what: "", open: "", run: "", check: "" })) : t.steps,
         answers: t.answers,
       };
     });
@@ -151,10 +156,11 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
         gh: !io.gh || /^hawk$/i.test(p.name) ? null : io.gh(p.repo),
       });
     }
-    projects.push({ name: p.name, priority: p.priority, status: p.status, minimal, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
+    const live = agents.some((a) => a.repo === p.name && a.state === "working") || (io.live ?? repoLive)(p.repo, p.name, join(cfg.home, cfg.vault?.runs ?? "Runs", "agents"), t0);
+    projects.push({ name: p.name, priority: p.priority, status: p.status, minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
   }
   const owed = projects
-    .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands })))
+    .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands, steps: r.steps })))
     .sort((a, b) => b.age - a.age);
   const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
   const privateRepos = new Set(cfg.projects.filter((p) => p.private).map((p) => p.name));
@@ -202,23 +208,25 @@ export function plan(model, { all = true } = {}) {
     for (const r of p.rows) {
       if (r.owed) skipped.owed.push({ ...label(r), age: r.age });
       else if (r.triage === "park" || r.triage === "drop") skipped.triage.push({ ...label(r), why: r.triage });
-      else if (r.inProgress) skipped.doing.push(label(r));
+      else if (r.inProgress && p.live) skipped.doing.push(label(r));
+      else if (r.inProgress && r.ready) work.unshift({ ...r, resume: true });
       else if (r.ready) work.push(r);
       else if (r.waitsOn.some((w) => owedIds.has(w))) skipped.blocked.push({ ...label(r), why: r.waitsOn.filter((w) => owedIds.has(w)).join(", ") });
       else later.push({ ...label(r), why: r.waitsOn.join(", ") });
     }
     if (!work.length) continue;
-    if (busy.has(p.name)) { skipped.busy.push({ repo: p.name, ids: work.map((r) => r.id) }); continue; }
-    const tickets = work.slice(0, slotLimit).map(label);
-    for (const r of work.slice(0, slotLimit)) if (!r.answers) noAnswers.push(r.id);
-    repos.push({ repo: p.name, priority: p.priority, tickets });
+    if (busy.has(p.name) || p.live) { skipped.busy.push({ repo: p.name, ids: work.map((r) => r.id) }); continue; }
+    const tickets = work.slice(0, slotLimit).map((r) => ({ ...label(r), resume: !!r.resume }));
+    for (const r of work.slice(0, slotLimit)) if (!r.answers && !r.resume) noAnswers.push(r.id);
+    repos.push({ repo: p.name, priority: p.priority, tickets, resume: tickets.some((t) => t.resume) });
   }
+  repos.sort((a, b) => b.resume - a.resume);
   const cap = model.maxConcurrent;
   if (!all) repos.length = Math.min(repos.length, model.slots.weekday.repos);
   return { all, cap, repos, waves: { now: repos.slice(0, cap), queued: repos.slice(cap) }, skipped, later, noAnswers, count: repos.reduce((n, r) => n + r.tickets.length, 0) };
 }
 
-const line = (t) => (t.title ? `${t.id} ${t.title}` : t.id);
+const line = (t) => `${t.resume ? "resume " : ""}${t.title ? `${t.id} ${t.title}` : t.id}`;
 
 export function formatPlan(p) {
   const out = [`go-all plan (${p.all ? "all mode" : "slot mode"}): ${p.count} ready ticket${p.count === 1 ? "" : "s"} in ${p.repos.length} repo${p.repos.length === 1 ? "" : "s"}, ${p.cap} agents at once`];
@@ -231,7 +239,7 @@ export function formatPlan(p) {
   const sk = (name, list, f) => list.length && out.push(`${name}:`, ...list.map((t) => `  ${f(t)}`));
   sk("skipped, owed to the owner", p.skipped.owed, (t) => `${line(t)} [${t.repo}, ${t.age}d]`);
   sk("skipped, blocked by an owner step", p.skipped.blocked, (t) => `${line(t)} [${t.repo}] waits on ${t.why}`);
-  sk("skipped, in hand elsewhere (doing)", p.skipped.doing, (t) => `${line(t)} [${t.repo}]`);
+  sk("skipped, a live agent is on it (doing)",p.skipped.doing, (t) => `${line(t)} [${t.repo}]`);
   sk("skipped, parked or dropped on the page", p.skipped.triage, (t) => `${line(t)} [${t.repo}] ${t.why}`);
   sk("skipped, a repo agent is already running", p.skipped.busy, (t) => `${t.repo}: ${t.ids.join(", ")}`);
   if (p.later.length) out.push(`later, as their dependencies finish: ${p.later.length} (${p.later.slice(0, 8).map((t) => t.id).join(", ")}${p.later.length > 8 ? ", ..." : ""})`);

@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { lockFile, pidAlive } from "./lock.mjs";
 
 const DAY = 86400000;
 const RUNNERS = /^(claude|setx|npm|npx|node|python|py|git|gh|cd|uv|cargo|schtasks|powershell|bash|wrangler|curl)\s/;
@@ -47,6 +48,44 @@ export function ownerCommands(text, max = 8) {
     if (RUNNERS.test(m[1] + " ") && m[1].includes(" ") && !out.includes(m[1])) out.push(m[1]);
   }
   return out.slice(0, max);
+}
+
+const field = (parts, key) => parts.find((p) => p.toLowerCase().startsWith(`${key}:`))?.slice(key.length + 1).trim().replace(/^`+|`+$/g, "") ?? "";
+
+/** Owner-step lines: `- [ ] <what> | open: <url> | run: `<cmd>` | as: owner|claude | check: `<cmd>``. */
+export function parseOwnerSteps(text) {
+  const out = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = line.match(/^\s*[-*]\s*\[( |x|X)\]\s+(.+\|.*\bas:.*)$/);
+    if (!m) continue;
+    const [what, ...parts] = m[2].split(/\s\|\s/).map((s) => s.trim());
+    const as = field(parts, "as").toLowerCase();
+    out.push({ done: m[1] !== " ", what, open: field(parts, "open"), run: field(parts, "run"), as: as === "claude" ? "claude" : "owner", check: field(parts, "check") });
+  }
+  return out;
+}
+
+const PLACES = [["GitHub", /github\.com|\bgh\b/], ["Cloudflare", /cloudflare|wrangler|pages\.dev/], ["Obsidian", /obsidian/], ["Windows", /setx|schtasks|powershell|windows|\.exe/], ["Accounts", /./]];
+
+/** Group open steps by place: GitHub, Cloudflare, Obsidian, Windows, else Accounts. */
+export function groupSteps(steps) {
+  const groups = new Map(PLACES.map(([n]) => [n, []]));
+  for (const s of steps) {
+    const hay = `${s.what} ${s.open} ${s.run}`.toLowerCase();
+    groups.get(PLACES.find(([, re]) => re.test(hay))[0]).push(s);
+  }
+  return [...groups].filter(([, l]) => l.length).map(([place, steps]) => ({ place, steps }));
+}
+
+/** Evidence of a live agent in a repo: a check lock with a live pid, or a report line written in the last `minutes`. */
+export function repoLive(repo, name, agentsDir, now, { minutes = 30, alive = pidAlive } = {}) {
+  try {
+    const held = JSON.parse(readFileSync(lockFile(repo), "utf8"));
+    if (held.pid && alive(held.pid)) return true;
+  } catch {}
+  try {
+    return now - statSync(join(agentsDir, `${name}.md`)).mtimeMs < minutes * 60000;
+  } catch { return false; }
 }
 
 export function checkLog(repo, name) {
