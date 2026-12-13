@@ -1,10 +1,12 @@
 ---
 id: AV-163
 title: Widget redesign from the Shelf look (design/hub-view, variant c)
-status: todo
+status: deferred
 owed: you
 depends: [AV-161]
 ---
+
+> Parked by the owner, 13 Dec 2026.
 
 # AV-163 — Widget redesign: Shelf
 
