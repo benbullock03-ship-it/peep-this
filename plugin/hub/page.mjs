@@ -6,7 +6,7 @@ const asset = (p) => readFileSync(here(p), "utf8").replace(/<\/script/gi, "<\\/s
 const font = (w) => readFileSync(here(`./assets/ibm-plex-mono-latin-${w}-normal.woff2`)).toString("base64");
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const POSE = { working: "working", done: "done", red: "worried", "needs you": "waiting" };
+const POSE = { working: "working", done: "done", red: "worried", "needs you": "waiting", queued: "idle" };
 const chick = (c, pose, s = 2) => `<canvas data-px="chick" data-pose="${POSE[pose] ?? "working"}" data-color="${c}" data-style="egg" data-s="${s}"></canvas>`;
 const jump = (id) => `<button class="jump" data-cmd="/peep:hub go ${esc(id)}" title="Copy /peep:hub go ${esc(id)}" aria-label="Jump: copy /peep:hub go ${esc(id)}">Jump</button>`;
 const stat = (s) => `<span class="st${/^(in-progress|doing|started)$/.test(s) ? " ip" : ""}">${esc(s === "in-progress" ? "in progress" : s || "?")}</span>`;

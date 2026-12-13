@@ -15,6 +15,7 @@ The session you run it from holds only config; each repo's work is done by an ag
 1. Read `.peep/hub.json` in the current folder. Missing: reply `peep hub: no .peep/hub.json here.` and stop. Shape, with an example in `${CLAUDE_PLUGIN_ROOT}/hub/hub.config.example.json`:
    - Relative paths resolve against the folder holding `hub.json`.
    - `out`: where the ticket hub page goes; `home`: folder holding `.peep/hub-run.json`.
+   - `maxConcurrent`: most repo agents running at once, default 3.
    - `slots`: `weekday` (`repos`, `tickets`) and `saturday`, read as numbers; defaults 1 repo and 2 tickets, 3 repos. The owner's vault uses weekday 3 repos, Saturday 9.
    - per project: `name`, `repo`, `tickets` (folder, default `tickets`), `priority`, `status` (`live`, `building`), `private`, `indexCmd` (`hand` or none = no command), `fastCheck`, `fullCheck`.
    - `ticktick`: `{ "title": "<Project>: <issue>", "details": "only the /peep:hub prompt" }`, and `rules`: extra lines for named repos.
@@ -32,8 +33,8 @@ No agents; cheap reads. Step `report`.
 
 1. `run`: gather that day's undone tasks from the task app named in `ticktick` (default today). Sort each Agent (repo work with a ticket), Owner (needs a passphrase, token, dashboard or phone: list exact steps in time order), Blocked. Show one short table, then carry on unless something is irreversible. `go`: a project name means its next ready ticket; a ticket id is found by globbing `<ID>-*.md` under each project's tickets folder; ids run in the order given.
 2. **Before spawning** (step `report`): regenerate the ticket hub as in 1.1 and open it in the browser (`start "" "<out>"` on Windows, `open` on macOS). Then ask in chat which tickets to run, the next ready ones recommended first. Skip this ask when the ids were named.
-3. Step `spawn`. One general-purpose agent per repo on `model: sonnet`, all repos in parallel, in the background. Tickets in one repo run in series inside that repo's agent; never two agents in one repo. Size the run to the slot (weekday: `slots.weekday`; Saturday: `slots.saturday`); a bigger ask from the owner overrides it.
-4. Write `<home>/.peep/hub-run.json` with Write: `{ "agents": [{ "repo": "<name>", "ticket": "<id>", "state": "working", "lastCommit": "" }] }`. State is `working`, `done`, `red` or `needs you`. Update it (Write) as each agent reports, with its last commit hash; the ticket hub and the widget read it.
+3. Step `spawn`. One general-purpose agent per repo on `model: sonnet`, all repos in parallel, in the background. Tickets in one repo run in series inside that repo's agent; never two agents in one repo. Start at most `maxConcurrent` agents; list the rest in `hub-run.json` with state `queued` and start each, in order, when a running one reports. Size the run to the slot (weekday: `slots.weekday`; Saturday: `slots.saturday`); a bigger ask from the owner overrides it.
+4. Write `<home>/.peep/hub-run.json` with Write: `{ "agents": [{ "repo": "<name>", "ticket": "<id>", "state": "working", "lastCommit": "" }] }`. State is `queued`, `working`, `done`, `red` or `needs you`. Update it (Write) as each agent reports, with its last commit hash; the ticket hub and the widget read it.
 5. Each brief holds:
    - The repo path, its tickets folder and the ticket ids in order.
    - "To update the INDEX run `<indexCmd>`" (`hand`: edit the row by hand; none: no INDEX).

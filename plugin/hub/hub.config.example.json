@@ -3,6 +3,7 @@
   "home": ".",
   "slots": { "weekday": { "repos": 1, "tickets": 2 }, "saturday": { "repos": 3, "tickets": 3 } },
   "staleDays": 14,
+  "maxConcurrent": 3,
   "ticktick": { "title": "<Project>: <issue>", "details": "only the /peep:hub prompt to run" },
   "projects": [
     { "name": "App", "repo": "C:/Projects/app", "tickets": "tickets", "priority": 1, "status": "building", "indexCmd": "npm run tickets", "fastCheck": "npm run build", "fullCheck": "npm run build && npm test" },

@@ -70,6 +70,16 @@ describe("ticket hub generator", () => {
     expect(busy.picks.weekday).toEqual([]);
   });
 
+  it("defaults maxConcurrent to 3 and keeps a queued repo busy", () => {
+    const root = fixture([{ repo: "Alpha", ticket: "A-5", state: "queued" }]);
+    const { model } = generate(join(root, "hub.json"), NOW);
+    expect(model.maxConcurrent).toBe(3);
+    expect(model.busy).toContain("Alpha");
+    const cfg = JSON.parse(readFileSync(join(root, "hub.json"), "utf8"));
+    writeFileSync(join(root, "hub.json"), JSON.stringify({ ...cfg, maxConcurrent: 2 }));
+    expect(generate(join(root, "hub.json"), NOW).model.maxConcurrent).toBe(2);
+  });
+
   it("sizes picks from numeric slots across repos, and reads owed: owner", () => {
     const row = (id) => ({ id, ready: true, owed: false, triage: "" });
     const projects = ["A", "B", "C", "D"].map((n) => ({ name: n, rows: [row(n + "-1"), row(n + "-2"), row(n + "-3")] }));

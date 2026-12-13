@@ -98,6 +98,7 @@ export function loadConfig(path) {
     home: at(cfg.home ?? "."),
     out: at(cfg.out ?? "Tickets.html"),
     staleDays: cfg.staleDays ?? 14,
+    maxConcurrent: cfg.maxConcurrent ?? 3,
     slots: { weekday: { repos: 1, tickets: 2 }, saturday: { repos: 3, tickets: 3 }, ...cfg.slots },
     projects: cfg.projects.map((p) => ({ tickets: "tickets", status: "live", ...p, repo: at(p.repo) })),
   };
@@ -131,7 +132,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home)) {
     .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor })))
     .sort((a, b) => b.age - a.age);
   const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
-  return { generated: now, staleDays: cfg.staleDays, slots: cfg.slots, projects, owed, agents, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
+  return { generated: now, staleDays: cfg.staleDays, maxConcurrent: cfg.maxConcurrent, slots: cfg.slots, projects, owed, agents, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
 }
 
 export function picks(projects, slots, busy = new Set()) {
