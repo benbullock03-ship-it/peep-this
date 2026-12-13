@@ -18,7 +18,8 @@ Must not touch: <other little peeps' files, other sessions' uncommitted files, s
 Open tweets on your files (.peep/tweets.md): <numbers, or none>. Read them first.
 Build: <setup build>. Test: <setup test>.
 If Big Peep asks for a status, answer in one line with SendMessage to "main" and keep working; text in your own output does not reach Big Peep.
-Report: files changed, checklist status, build and test result, what is owed, decisions taken.
+Keep `## Progress` in the ticket current. A bug fix goes red then green: failing test first, then the fix.
+Report: files changed, checklist status, build and test result, what is owed, decisions taken. Evidence for each claim: the command, its decisive line, screenshot paths.
 Write the report to .peep/reports/<ticket id>.md with Write before you hand back (never commit it), then hand back the same text.
 ```
 

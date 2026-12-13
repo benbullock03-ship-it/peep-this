@@ -56,6 +56,20 @@ test("owner steps become tickets with owed: you (AV-173)", () => {
   expect(read("./skills/ticket/references/work.md")).toMatch(/`owed: you`[^\n]*"Owed to you" is the one list/);
 });
 
+test("briefs ask for red/green, Progress and evidence; caps are for unattended runs only (AV-174)", () => {
+  const work = read("./skills/ticket/references/work.md");
+  expect(work).toContain("red then green");
+  expect(work).toContain("`## Progress`");
+  expect(work).toContain("decisive output line");
+  for (const text of [brief, hub]) {
+    expect(text).toContain("## Progress");
+    expect(text).toMatch(/red then green/);
+    expect(text).toMatch(/decisive line/);
+  }
+  expect(`${brief}${hub}${work}`).not.toMatch(/--max-turns/);
+  expect(read("./README.md")).toMatch(/--max-turns[^\n]*\n?[^\n]*Attended sessions get no cap/);
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");

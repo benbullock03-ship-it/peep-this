@@ -24,13 +24,15 @@
 
 One edit to the ticket, before any other file changes:
 1. Set `status: doing`.
-2. Add `## Checks` at the end: the ticket's "Done when" (and any checklist item that can be tested) as a numbered list of pass/fail checks, each `<n>. open: <check>; evidence: <test name, command or shot path>`. Banned: "works", "looks right" with nothing named.
+2. Add an empty `## Progress` section, then `## Checks` at the end: the ticket's "Done when" (and any checklist item that can be tested) as a numbered list of pass/fail checks, each `<n>. open: <check>; evidence: <test name, command or shot path>`. Banned: "works", "looks right" with nothing named.
 
 Then print the same list in a reply line that starts `Checks:`, and set `/goal <the ticket's "Done when" in one line>` so the session keeps going until it is met. Do not commit yet.
 
 ## 3. Build
 
 - Do what the ticket's checklist says, nothing beyond it.
+- A bug fix goes red then green: write the failing test first, run it and see it fail, then fix, and run it again to see it pass. Note both runs in the ticket.
+- Keep `## Progress` in the ticket current: one line per step done and what is next, so a restarted session picks up from it.
 - A reader or parser starts from a real file: save one as a fixture, write one test against it, run that test alone, then wire the reader in.
 - A test with a loop or random input carries a timeout and a fixed seed.
 - Run the tests of every module touched, and any test that greps a string you changed, before the setup's `build`.
@@ -49,7 +51,7 @@ A proof that rests on what the owner sees (a prompt, a page in their browser) is
 ## 5. Finish
 
 1. Tick the checklist items that are actually done; leave the rest.
-2. Answer each check under `## Checks` in place: replace `open` with `pass`, `fail` or `owed to the owner`, and the evidence with what answered it. A check added after the work started is marked `(added)`.
+2. Answer each check under `## Checks` in place: replace `open` with `pass`, `fail` or `owed to the owner`, and the evidence with what answered it: the command, its decisive output line, and screenshot paths for UI. "It works" with nothing named is not evidence. A check added after the work started is marked `(added)`.
 3. No check is `fail` and "Done when" fully met: add `## Done <YYYY-MM-DD>` naming what in the tree proves it (file, test, command), then set `status: done`.
    Any `fail`, or not fully met: add `## Owed before done` with exactly what is missing, and leave `status: doing`. `owed to the owner` checks go under `## Owed before done` too, and each owner step also becomes a ticket owed to the owner: a new ticket (or an update to the one already open for it) with `owed: you` in its frontmatter, holding the exact command, so the hub's "Owed to you" is the one list. Name its id in `## Owed before done`.
 4. Review your own diff before committing: run `/code-review` on it (it reads the repo's `REVIEW.md`; template `${CLAUDE_PLUGIN_ROOT}/references/REVIEW.md`), then `/simplify`. Advisory: fix what they find, or note it in the ticket under `## Review`; it never blocks the commit.
