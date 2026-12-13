@@ -16,7 +16,8 @@ depends: [AV-157]
 
 ## Owed before done
 
-- Pointer swap and removal: not done 13 Dec. It waits for AV-157's live `/peep:hub go` run (the vault hub session and the batch runs still follow the user-level `ticket` skill). Then the owner (or a session started for it) turns `~/.claude/skills/{ticket,shoot,handoff}/SKILL.md` into one-line pointers, and removes them after a week of runs.
+- Done 13 Dec: the vault's `/hub` is a pointer to `/peep:hub` reading `C:/Projects/Bens Second Brain/.peep/hub.json` (vault commit 792961a); Peep is the canonical hub.
+- Still owed to the owner (AV-178 step 6, `~/.claude` is not touched by agents): turn `~/.claude/skills/{ticket,shoot,handoff}/SKILL.md` into one-line pointers, and remove them after a week of runs.
 - Evals: `packup` and `ticket-close` still pass with the carried lines. No new case: the carried lines are prose rules (fixture-first readers, index drift, background test run), with no fixed output line to assert. Add one if the owner wants them guarded.
 
 ## Done 13 Dec (diff and carry-over)

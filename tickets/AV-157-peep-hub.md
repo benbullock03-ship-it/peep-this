@@ -15,13 +15,13 @@ depends: [AV-156]
 - [x] Writes `.peep/hub-run.json` in the vault while agents run (per agent: repo, ticket, state working / done / red / needs you, last commit) and clears it at close-out; read by the ticket hub and the widget (AV-162)
 - [x] `/peep:hub triage apply <id>=do|park|drop ...`: writes the marks the ticket hub page copied (AV-156) into each repo's tickets, same rules as vault SB-11
 - [x] An eval case in `npm run evals` (AV-154) for its fixed output lines
-- [ ] The vault's `/hub` becomes a one-line pointer to `/peep:hub`
+- [x] The vault's `/hub` becomes a one-line pointer to `/peep:hub` (vault commit 792961a, 13 Dec, owner's go to run it ASAP)
 
 **Done when:** a `/peep:hub go` run from the vault works one real ticket end to end and the eval passes.
 
 ## Owed before done
 
-- Cut the vault's `/hub` skill down to a pointer (deliberately not done 13 Dec: the owner's hub session was live in the vault).
+- (Done later 13 Dec: the vault's `/hub` is now a pointer, vault 792961a. It needs the plugin installed: AV-178 step 1.)
 - A real `/peep:hub go <id>` run from the vault on one ticket, once the plugin with `hub` is installed there.
 
 ## Done 2026-12-04 (the plugin side)
