@@ -18,6 +18,11 @@ test("the push guard is registered for Bash and MCP tools and fails closed (AV-1
   expect(h).toMatchObject({ command: "node", onFailure: "block", matcher: "Bash|mcp__.*" });
 });
 
+test("SessionStart re-injects the ticket on compact only (AV-168)", () => {
+  const h = entries("SessionStart").find((e) => e.args?.[0].endsWith("hooks/session-start.mjs"));
+  expect(h).toMatchObject({ command: "node", matcher: "compact" });
+});
+
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
   expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
