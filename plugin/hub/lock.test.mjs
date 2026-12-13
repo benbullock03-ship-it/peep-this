@@ -52,5 +52,8 @@ describe("per-repo check lock", () => {
     expect(r.status).toBe(0);
     expect(existsSync(lockFile(a))).toBe(false);
     expect(spawnSync(process.execPath, [script], { encoding: "utf8" }).status).toBe(2);
+    const one = spawnSync(process.execPath, [script, "run", a, "--", "echo hi && exit 4"], { encoding: "utf8" });
+    expect(one.status).toBe(4);
+    expect(one.stdout).toContain("hi");
   });
 });

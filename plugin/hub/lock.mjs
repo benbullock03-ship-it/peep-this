@@ -42,7 +42,7 @@ export async function run(repo, owner, command, { poll = 3000, sleep = (ms) => n
   process.on("exit", done);
   try {
     return await new Promise((resolve) => {
-      const child = spawn(command.map((c) => (/[\s()]/.test(c) ? `"${c}"` : c)).join(" "), { cwd: repo, shell: true, stdio: "inherit" });
+      const child = spawn(command.length === 1 ? command[0] : command.map((c) => (/[\s()]/.test(c) ? `"${c}"` : c)).join(" "), { cwd: repo, shell: true, stdio: "inherit" });
       child.on("exit", (code) => resolve(code ?? 1));
       child.on("error", () => resolve(1));
     });
