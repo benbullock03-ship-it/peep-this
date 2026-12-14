@@ -82,7 +82,7 @@ export function readTickets(folder, now) {
     out.push({
       id, status, depends: deps, title: fm.title || heading || id,
       owedYou, mtime: statSync(file).mtimeMs,
-      partial: owedYou && status !== "ready-for-human" && (claudeLeft(text) || (!marked && (IN_PROGRESS.has(status) || steps.some((s) => !s.done && s.as === "claude")))),
+      partial: owedYou && status !== "ready-for-human" && (claudeLeft(text) || (!marked && steps.some((s) => !s.done && s.as === "claude"))),
       answers: FIVE.every((l) => text.includes(`**${l}:**`)),
       progress: IN_PROGRESS.has(status) ? progressExcerpt(text) : [],
       commands: owedYou ? ownerCommands(text) : [],

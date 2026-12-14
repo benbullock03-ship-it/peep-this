@@ -90,6 +90,18 @@ describe("ticket hub generator", () => {
     expect(parseArgs([], {}).command).toBe("");
   });
 
+  it("skips an in-progress ticket whose only open steps are owner steps, resumes one with Claude work left", () => {
+    const root = fixture();
+    const step = "- [ ] Push it | open: none | run: `git push` | as: owner | check: `git status`";
+    const body = (id, extra) => `---\nid: ${id}\ntitle: T ${id}\nstatus: in-progress\ndepends: []\n---\n\n${step}\n${extra}\n`;
+    writeFileSync(join(root, "alpha", "tickets", "A-10-ten.md"), body("A-10", ""));
+    writeFileSync(join(root, "alpha", "tickets", "A-11-eleven.md"), body("A-11", "- [ ] Build the layout"));
+    const p = plan(generate(join(root, "hub.json"), NOW).model, { all: true });
+    expect(p.skipped.owed.map((t) => t.id)).toContain("A-10");
+    expect(p.skipped.owed.map((t) => t.id)).not.toContain("A-11");
+    expect(p.repos[0].tickets.map((t) => t.id)).toContain("A-11");
+  });
+
   it("plans the go-all work list: ready in order, owner items and blocked ones skipped, private ids only", () => {
     const root = fixture();
     ticket(join(root, "alpha"), "A-7-seven.md", { id: "A-7", title: "Needs owner first", status: "todo", depends: "[A-3]" });
