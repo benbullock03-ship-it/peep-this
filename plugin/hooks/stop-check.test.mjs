@@ -46,6 +46,16 @@ test("fails open when the check outlasts the hook's time limit", () => {
   expect(check(ev(), { dir: tmp, timeout: 300 }).code).toBe(0);
 });
 
+test("fails open when the runner cannot start", () => {
+  withScript();
+  fs.renameSync(path.join(repo, "scripts", "check-fast.mjs"), path.join(repo, "scripts", "check-fast"));
+  const old = process.env.CLAUDE_CODE_GIT_BASH_PATH;
+  process.env.CLAUDE_CODE_GIT_BASH_PATH = path.join(tmp, "no-such-bash.exe");
+  try { expect(check(ev(), { dir: tmp }).code).toBe(0); } finally {
+    if (old === undefined) delete process.env.CLAUDE_CODE_GIT_BASH_PATH; else process.env.CLAUDE_CODE_GIT_BASH_PATH = old;
+  }
+});
+
 test("really runs a node check script", () => {
   withScript();
   expect(check(ev(), { dir: tmp }).code).toBe(0);

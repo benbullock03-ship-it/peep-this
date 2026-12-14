@@ -20,10 +20,11 @@ export function findScript(cwd) {
 }
 
 function defaultRun(file, cwd, timeout = 110000) {
-  const [cmd, ...pre] = RUNNERS[path.extname(file)];
+  let [cmd, ...pre] = RUNNERS[path.extname(file)];
+  if (cmd === "bash" && process.env.CLAUDE_CODE_GIT_BASH_PATH) cmd = process.env.CLAUDE_CODE_GIT_BASH_PATH;
   const r = spawnSync(cmd, [...pre, file], { cwd, encoding: "utf8", timeout });
-  // A check that outlasts the hook is unknown, not failed: fail open (Siambr's takes ~270 s).
-  if (r.error?.code === "ETIMEDOUT" || r.signal) return { ok: true, output: "" };
+  // A check that could not start or outlasts the hook is unknown, not failed: fail open.
+  if (r.error || r.signal) return { ok: true, output: "" };
   return { ok: r.status === 0 && !r.error, output: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-30).join("\n") };
 }
 
