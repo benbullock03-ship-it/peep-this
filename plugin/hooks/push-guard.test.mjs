@@ -4,7 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { decide } from "./push-guard.mjs";
+import { decide, guardOff } from "./push-guard.mjs";
+
+test("the owner's off switch is the file ~/.peep/push-guard.off", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pg-"));
+  expect(guardOff(home)).toBe(false);
+  fs.mkdirSync(path.join(home, ".peep"));
+  fs.writeFileSync(path.join(home, ".peep", "push-guard.off"), "");
+  expect(guardOff(home)).toBe(true);
+});
 
 const bash = (command) => decide({ tool_name: "Bash", tool_input: { command } }).block;
 
@@ -71,6 +79,7 @@ test("exits 2 for a blocked call, 0 otherwise, and a backslash command is only r
     spawnSync("node", [fileURLToPath(new URL("./push-guard.mjs", import.meta.url))], {
       input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
       encoding: "utf8",
+      env: { ...process.env, USERPROFILE: os.tmpdir(), HOME: os.tmpdir() },
     });
   const blocked = run("git -C C:\\a\\b push");
   expect([blocked.status, blocked.stdout]).toEqual([2, ""]);

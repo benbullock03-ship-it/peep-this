@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // PreToolUse hook: blocks pushes, merges and deploys (AV-167). Reads the whole command; only allows or blocks, never rewrites it.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WLS = /welsh[\s/]*labour[\s/]*strategy/i;
@@ -85,13 +85,18 @@ export function decide({ tool_name: name = "", tool_input: input = {}, cwd = pro
   return { block: false };
 }
 
+/** The owner's off switch: while ~/.peep/push-guard.off exists, nothing is blocked. */
+export function guardOff(home = process.env.USERPROFILE ?? process.env.HOME ?? "") {
+  return existsSync(join(home, ".peep", "push-guard.off"));
+}
+
 async function main() {
   let raw = "";
   for await (const c of process.stdin) raw += c;
   let event;
   try { event = JSON.parse(raw); } catch { process.exit(0); }
   const { block, reason } = decide(event);
-  if (block) {
+  if (block && !guardOff()) {
     process.stderr.write(`peep push guard: ${reason}. Report the command for the owner to run.\n`);
     process.exit(2);
   }
