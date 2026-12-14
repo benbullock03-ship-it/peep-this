@@ -102,6 +102,13 @@ describe("ticket hub generator", () => {
     expect(p.repos[0].tickets.map((t) => t.id)).toContain("A-11");
   });
 
+  it("never plans a dropped ticket", () => {
+    const root = fixture();
+    writeFileSync(join(root, "alpha", "tickets", "A-12-twelve.md"), "# A-12: Old idea\n\n**Status:** dropped (14 Dec 2026), superseded by AV-157\n");
+    const p = plan(generate(join(root, "hub.json"), NOW).model, { all: true });
+    expect(p.repos.flatMap((r) => r.tickets.map((t) => t.id))).not.toContain("A-12");
+  });
+
   it("plans the go-all work list: ready in order, owner items and blocked ones skipped, private ids only", () => {
     const root = fixture();
     ticket(join(root, "alpha"), "A-7-seven.md", { id: "A-7", title: "Needs owner first", status: "todo", depends: "[A-3]" });
