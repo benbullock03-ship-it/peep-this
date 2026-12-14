@@ -52,6 +52,15 @@ describe("ticket hub generator", () => {
     expect(html.match(/class="o old"/g)).toHaveLength(1);
   });
 
+  it("shows the first word of a long agent status as the pill and the rest in a tooltip", () => {
+    const long = "in-progress (no site contract on origin/main; owner pushes owed)";
+    const root = fixture([{ repo: "Alpha", ticket: "A-5", state: long }, { repo: "Alpha", ticket: "A-1", state: "needs you" }]);
+    generate(join(root, "hub.json"), NOW);
+    const html = readFileSync(join(root, "out", "Tickets.html"), "utf8");
+    expect(html).toContain(`<span class="stt in-progress" title="${long.replace("(", "(")}">in-progress</span>`);
+    expect(html).toContain(`>needs you</span>`);
+  });
+
   it("shows only id, title and status for the private repo", () => {
     const root = fixture();
     generate(join(root, "hub.json"), NOW);

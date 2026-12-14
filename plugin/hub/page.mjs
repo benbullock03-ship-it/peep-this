@@ -57,9 +57,11 @@ function project(p, i) {
   return `<details class="pj" data-repo="${esc(p.name)}"${i < 3 ? " open" : ""}><summary><span class="car"></span><span class="pj-n">${esc(p.name)}</span><span class="pj-p">P${p.priority} &middot; ${esc(p.status)}</span>${counts}</summary>${bar}${colh}${p.rows.map((r) => row(r, p, p.color)).join("")}${p.minimal ? `<div class="note">Rows here show id, title and status only.</div>` : ""}</details>`;
 }
 
+const pill = (s) => s.split(/\s*[(;:]/)[0].split(/\s+/).slice(0, /^(needs you|in progress)\b/.test(s) ? 2 : 1).join(" ");
+
 function agentsPanel(m, now, colorOf) {
   const b = m.board;
-  const rows = b.rows.map((a) => `<div class="ar" data-repo="${esc(a.repo)}" data-text="${esc((a.repo + " " + a.ticket + " " + a.last).toLowerCase())}">${chick(colorOf[a.repo] ?? "yellow", a.state, 1)}<span class="id">${esc(a.ticket)}</span><span class="pj">${esc(a.repo)}</span><span class="stt ${esc(a.state.replace(/\s/g, "-"))}">${esc(a.state)}</span><span class="ts">${esc(a.time ? ago(a.time, now) : "")}</span><span class="ln" title="${esc(a.last)}">${esc(a.last || (a.lastCommit ? "last commit " + a.lastCommit : ""))}</span></div>`).join("");
+  const rows = b.rows.map((a) => `<div class="ar" data-repo="${esc(a.repo)}" data-text="${esc((a.repo + " " + a.ticket + " " + a.last).toLowerCase())}">${chick(colorOf[a.repo] ?? "yellow", a.state, 1)}<span class="id">${esc(a.ticket)}</span><span class="pj">${esc(a.repo)}</span><span class="stt ${esc(pill(a.state).replace(/\s/g, "-"))}" title="${esc(a.state)}">${esc(pill(a.state))}</span><span class="ts">${esc(a.time ? ago(a.time, now) : "")}</span><span class="ln" title="${esc(a.last)}">${esc(a.last || (a.lastCommit ? "last commit " + a.lastCommit : ""))}</span></div>`).join("");
   const sub = b.rows.length ? `<span class="legend">${b.running} running, ${b.queued} queued, cap ${b.maxConcurrent}</span>` : `<span class="legend">cap ${b.maxConcurrent} at once</span>`;
   const empty = `<div class="zero"><peep-bot size="48" state="idle" color="yellow" hover="off"></peep-bot><div><b>No agent running.</b><span>Start a sitting from the vault:</span></div>${copyBtn("/peep:hub go-all", "Copy go-all")}</div>`;
   return `<section class="ps rise" id="agents"><div class="ps-head"><span class="ps-title grow">Agents</span>${sub}</div>${rows || empty}</section>`;

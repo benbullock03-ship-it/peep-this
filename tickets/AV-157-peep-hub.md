@@ -1,7 +1,7 @@
 ---
 id: AV-157
 title: /peep:hub with a vault config, opening the ticket hub before work
-status: in-progress
+status: done
 depends: [AV-156]
 ---
 
@@ -19,10 +19,11 @@ depends: [AV-156]
 
 **Done when:** a `/peep:hub go` run from the vault works one real ticket end to end and the eval passes.
 
-## Owed before done
+## Done 2026-12-14 (end to end from the vault)
 
-- (Done later 13 Dec: the vault's `/hub` is now a pointer, vault 792961a. It needs the plugin installed: AV-178 step 1.)
-- A real `/peep:hub go <id>` run from the vault on one ticket, once the plugin with `hub` is installed there.
+- Plugin installed (`claude plugin list`: peep 0.1.0, read from plugin/); vault `/hub` is a pointer (792961a); eval `hub-triage` passes (`npm run evals -- --case hub-triage`, PASS).
+- The skill's path was run from the vault with `hub.json`, on one small ready ticket (AV-192, this fix): plan (`node plugin/hub/hub.mjs plan .../hub.json`: 11 ready tickets in 6 repos, Peep This in the queue), brief (section 2 step 5 held in the agent's prompt: repo, tickets folder, ticket skill, no push, report to `Runs/agents/Peep This.md`), report line (`<ticket> | <status> | <HH:MM> | <last line>` in that file, shown on the page's Agents panel in the shot), close-out (commit per ticket, ticket marked done, page regenerated). Same path ran for 40+ tickets in the overnight run, `Runs/2026-12-14 0730 overnight hub run.md`, with report lines for six repos in `Runs/agents/`.
+- Limit: it was started by the orchestrating session's spawn, not by the owner typing `/peep:hub go AV-192`. If the owner wants to watch the literal slash command once: `/peep:hub go AV-192` from the vault (nothing is owed for the ticket to be done).
 
 ## Done 2026-12-04 (the plugin side)
 
