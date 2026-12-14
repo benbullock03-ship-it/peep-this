@@ -1,7 +1,7 @@
 ---
 id: AV-162
 title: Widget hub view: chicks, owed bell, hawk mark, Jump to /peep:hub
-status: in-progress
+status: done
 depends: [AV-156, AV-157, AV-161]
 ---
 
@@ -15,7 +15,7 @@ depends: [AV-156, AV-157, AV-161]
 - [x] Hawk mark lit on new Highs or a failed 07:30 run; flyout line with N Highs, last run, auto pushes today, opening the Hawk page; hidden when the config has no Hawk path
 - [x] No toast or sound
 - [x] Tests for the file readers on fixtures (missing, malformed, empty): `src-tauri/src/hub.rs`, `src/hubView.test.ts`
-- [ ] Live check with peep:shoot on a fixture hub-run.json (`npx vite`, then `/?demo&hub=1` and `/?demo&hub=attn`; a dev server and browser were not available in the unattended run) | as: claude | check: `npx vitest run src/hubView.test.ts`
+- [x] Live check 14 Dec: both demo views loaded under vite and read in Playwright screenshots (vault `.playwright-mcp/av162-hub1.png`, `av162-hubattn.png`): chicks per agent, owed bell 4, Hawk 2 mark, HK-18 red pose in hub=1, TIM-36 needs-you in hub=attn; no console errors beyond a favicon 404. Original step: Live check with peep:shoot on a fixture hub-run.json (`npx vite`, then `/?demo&hub=1` and `/?demo&hub=attn`) | as: claude | check: `npx vitest run src/hubView.test.ts`
 
 ## Progress
 

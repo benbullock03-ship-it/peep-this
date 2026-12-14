@@ -29,6 +29,8 @@ Sources: AV-157, AV-158, AV-167, AV-176, AV-177.
     - Step 9: needs a push.
     - Step 10: the `out` switch, when the owner likes the page.
 
+- 14 Dec (owed sweep): step 6 not done; Runs/ holds no real `/peep:hub` run (the 14 Dec note only tells the owner to run it). Step 2 needs an interactive session; step 9 is `claude plugin validate`, which waits on the commit being pushed.
+
 ## Steps
 
 Run from `C:\Projects\agentview widget` in Git Bash unless noted.
