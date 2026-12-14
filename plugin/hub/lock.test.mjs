@@ -55,5 +55,5 @@ describe("per-repo check lock", () => {
     const one = spawnSync(process.execPath, [script, "run", a, "--", "echo hi && exit 4"], { encoding: "utf8" });
     expect(one.status).toBe(4);
     expect(one.stdout).toContain("hi");
-  });
+  }, 30000); // four child processes, one through a shell: over 5 s on a loaded Windows box
 });
