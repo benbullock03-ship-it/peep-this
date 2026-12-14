@@ -40,6 +40,12 @@ test("stops blocking after the cap of 8", () => {
   expect(check(ev({ stop_hook_active: true }), { run: fail, dir: tmp }).code).toBe(2);
 });
 
+test("fails open when the check outlasts the hook's time limit", () => {
+  withScript();
+  fs.writeFileSync(path.join(repo, "scripts", "check-fast.mjs"), "setTimeout(() => process.exit(1), 5000)");
+  expect(check(ev(), { dir: tmp, timeout: 300 }).code).toBe(0);
+});
+
 test("really runs a node check script", () => {
   withScript();
   expect(check(ev(), { dir: tmp }).code).toBe(0);

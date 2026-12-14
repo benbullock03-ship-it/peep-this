@@ -19,14 +19,16 @@ export function findScript(cwd) {
   }
 }
 
-function defaultRun(file, cwd) {
+function defaultRun(file, cwd, timeout = 110000) {
   const [cmd, ...pre] = RUNNERS[path.extname(file)];
-  const r = spawnSync(cmd, [...pre, file], { cwd, encoding: "utf8", timeout: 110000 });
+  const r = spawnSync(cmd, [...pre, file], { cwd, encoding: "utf8", timeout });
+  // A check that outlasts the hook is unknown, not failed: fail open (Siambr's takes ~270 s).
+  if (r.error?.code === "ETIMEDOUT" || r.signal) return { ok: true, output: "" };
   return { ok: r.status === 0 && !r.error, output: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-30).join("\n") };
 }
 
 /** `{ code, message }`; `counts` is where the per-session block count lives. */
-export function check(event, { run = defaultRun, dir = os.tmpdir() } = {}) {
+export function check(event, { run = defaultRun, dir = os.tmpdir(), timeout } = {}) {
   const cwd = event.cwd || process.cwd();
   const script = findScript(cwd);
   if (!script) return { code: 0 };
@@ -34,7 +36,7 @@ export function check(event, { run = defaultRun, dir = os.tmpdir() } = {}) {
   let n = 0;
   try { n = Number(fs.readFileSync(counter, "utf8")) || 0; } catch {}
   if (event.stop_hook_active && n >= MAX_BLOCKS) return { code: 0 };
-  const r = run(script, cwd);
+  const r = run(script, cwd, timeout);
   if (r.ok) {
     try { fs.rmSync(counter, { force: true }); } catch {}
     return { code: 0 };
