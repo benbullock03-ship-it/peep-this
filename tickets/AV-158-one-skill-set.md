@@ -1,7 +1,7 @@
 ---
 id: AV-158
 title: One skill set: peep:ticket, peep:shoot and peep:packup replace the user-level copies
-status: in-progress
+status: done
 depends: [AV-157]
 ---
 
@@ -12,7 +12,11 @@ depends: [AV-157]
 - [x] Diff each pair; carry into the Peep skill anything the user-level one has that it lacks (datamap repo checks, the handoff's under-25-lines rule)
 - [x] Hub briefs name the Peep skills
 - [ ] The user-level skills become one-line pointers, then are removed after a week of runs
-- [ ] Evals cover any line carried over
+- [x] Evals cover any line carried over (decided 13 Dec: no new case, the lines are prose rules; `packup` and `ticket-close` still pass)
+
+## Progress
+
+- 15 Dec: all agent work is done. Left is owner-only: the pointer swap and removal under `~/.claude/skills/`, exact commands in AV-178 step 6 (`owed: you`). `npm run build && npm test` green (54 files, 475 tests).
 
 ## Owed before done
 
