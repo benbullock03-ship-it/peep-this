@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { renderPage } from "./page.mjs";
 
-const CLOSED = new Set(["done", "frozen", "deferred", "withdrawn", "superseded", "dropped", "complete", "closed", "archived"]);
+const CLOSED = new Set(["done", "frozen", "deferred", "parked", "withdrawn", "superseded", "dropped", "complete", "closed", "archived"]);
 const NOT_READY = new Set(["blocked", "held"]);
 const IN_PROGRESS = new Set(["in-progress", "doing", "started"]);
 const SKIP = new Set(["INDEX.md", "RUN-PROMPT.md", "README.md"]);

@@ -118,6 +118,13 @@ describe("ticket hub generator", () => {
     expect(p.repos.flatMap((r) => r.tickets.map((t) => t.id))).not.toContain("A-12");
   });
 
+  it("never plans a ticket whose status is parked", () => {
+    const root = fixture();
+    ticket(join(root, "alpha"), "A-13-thirteen.md", { id: "A-13", title: "Keep it local", status: "parked", depends: "[]" });
+    const p = plan(generate(join(root, "hub.json"), NOW).model, { all: true });
+    expect(p.repos.flatMap((r) => r.tickets.map((t) => t.id))).not.toContain("A-13");
+  });
+
   it("plans the go-all work list: ready in order, owner items and blocked ones skipped, private ids only", () => {
     const root = fixture();
     ticket(join(root, "alpha"), "A-7-seven.md", { id: "A-7", title: "Needs owner first", status: "todo", depends: "[A-3]" });
