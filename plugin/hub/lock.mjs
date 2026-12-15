@@ -1,7 +1,8 @@
 // Per-repo check lock: node lock.mjs run <repo> [--owner <who>] -- <command...>
 // <repo>/.peep/checks.lock holds { owner, pid }; a lock whose pid is dead is cleared. Repos never wait on each other.
+// Waiters queue in <repo>/.peep/checks.queue (JSON lines) and take the lock only as the first live entry.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,10 +37,51 @@ export function release(repo, pid = process.pid) {
   } catch {}
 }
 
+export const queueFile = (repo) => join(repo, ".peep", "checks.queue");
+
+/** Live queue entries in arrival order; garbled lines and dead pids are skipped. */
+export function readQueue(repo, alive = pidAlive) {
+  let text = "";
+  try { text = readFileSync(queueFile(repo), "utf8"); } catch {}
+  const out = [];
+  for (const line of text.split("\n")) {
+    try {
+      const e = JSON.parse(line);
+      if (e && e.pid && alive(e.pid)) out.push(e);
+    } catch {}
+  }
+  return out;
+}
+
+function enqueue(repo, owner, pid) {
+  mkdirSync(dirname(queueFile(repo)), { recursive: true });
+  appendFileSync(queueFile(repo), JSON.stringify({ owner, pid, since: Date.now() }) + "\n");
+}
+
+function dequeue(repo, pid) {
+  try {
+    const kept = readFileSync(queueFile(repo), "utf8").split("\n").filter((l) => {
+      try { return JSON.parse(l).pid !== pid; } catch { return false; }
+    });
+    writeFileSync(queueFile(repo), kept.map((l) => l + "\n").join(""));
+  } catch {}
+}
+
 export async function run(repo, owner, command, { poll = 3000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  while (!acquire(repo, owner)) await sleep(poll);
-  const done = () => release(repo);
+  const pid = process.pid;
+  let queued = false;
+  let told = false;
+  const done = () => { release(repo); if (queued) dequeue(repo, pid); };
   process.on("exit", done);
+  while (true) {
+    let q = readQueue(repo);
+    if (!q.some((e) => e.pid === pid)) { enqueue(repo, owner, pid); queued = true; q = readQueue(repo); }
+    if (q[0]?.pid === pid && acquire(repo, owner)) break;
+    if (!told) { console.error(`checks lock busy: queue position ${q.findIndex((e) => e.pid === pid) + 1} of ${q.length}`); told = true; }
+    await sleep(poll);
+  }
+  dequeue(repo, pid);
+  queued = false;
   try {
     return await new Promise((resolve) => {
       const child = spawn(command.length === 1 ? command[0] : command.map((c) => (/[\s()]/.test(c) ? `"${c}"` : c)).join(" "), { cwd: repo, shell: true, stdio: "inherit" });

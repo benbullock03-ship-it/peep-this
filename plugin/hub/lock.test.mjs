@@ -45,6 +45,24 @@ describe("per-repo check lock", () => {
     expect(existsSync(lockFile(a))).toBe(false);
   });
 
+  it("a later waiter cannot jump an earlier one in the queue", async () => {
+    const a = repo();
+    mkdirSync(join(a, ".peep"));
+    const q = join(a, ".peep", "checks.queue");
+    writeFileSync(q, JSON.stringify({ owner: "first", pid: process.ppid, since: 1 }) + "\n" + "garbage\n");
+    let slept = 0;
+    const code = await run(a, "later", [process.execPath, "-e", "process.exit(0)"], {
+      poll: 1,
+      sleep: async () => {
+        if (++slept === 3) writeFileSync(q, "");
+        else expect(existsSync(lockFile(a))).toBe(false);
+      },
+    });
+    expect(slept).toBe(3);
+    expect(code).toBe(0);
+    expect(readFileSync(q, "utf8").trim()).toBe("");
+  });
+
   it("the CLI runs a command inside the lock and returns its exit code", () => {
     const a = repo();
     const script = fileURLToPath(new URL("./lock.mjs", import.meta.url));
