@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatPlan, generate, parseArgs, picks, plan } from "./hub.mjs";
+import { credentialsIn, formatPlan, generate, parseArgs, picks, plan, readEnvNames } from "./hub.mjs";
 
 const NOW = new Date("2026-12-04T12:00:00Z");
 const daysAgo = (n) => new Date(NOW.getTime() - n * 86400000);
@@ -116,6 +116,17 @@ describe("ticket hub generator", () => {
     writeFileSync(join(root, "alpha", "tickets", "A-12-twelve.md"), "# A-12: Old idea\n\n**Status:** dropped (14 Dec 2026), superseded by AV-157\n");
     const p = plan(generate(join(root, "hub.json"), NOW).model, { all: true });
     expect(p.repos.flatMap((r) => r.tickets.map((t) => t.id))).not.toContain("A-12");
+  });
+
+  it("flags an owner step whose key already sits in a repo's env file, by name only and never from a private repo", () => {
+    const root = fixture();
+    writeFileSync(join(root, "alpha", ".env"), "STAT_PLORER_API_KEY=s3cret\n# NOMIS_TOKEN=x\nexport OTHER=1\n");
+    writeFileSync(join(root, "wls", ".env"), "STATXPLORE_API_KEY=hidden\n");
+    const names = readEnvNames([{ repo: join(root, "alpha") }, { repo: join(root, "wls"), private: true }]);
+    expect(names.map((n) => n.name)).toEqual(["STAT_PLORER_API_KEY", "OTHER"]);
+    expect(credentialsIn("Sign up and put STATXPLORE_API_KEY in .env", names)).toEqual([`STAT_PLORER_API_KEY in ${join(root, "alpha", ".env")}`]);
+    expect(credentialsIn("Set CLOUDFLARE_API_TOKEN", names)).toEqual([]);
+    expect(JSON.stringify(names)).not.toContain("s3cret");
   });
 
   it("never plans a ticket whose status is parked", () => {

@@ -253,15 +253,47 @@ export function formatPlan(p) {
 }
 
 /** Every unchecked owner step, grouped by place; private repos carry the step's index and as only. */
-export function owedSteps(model) {
+export function owedSteps(model, envNames = []) {
   const flat = model.owed.flatMap((o) => o.steps.filter((s) => !s.done).map((s) => ({ ...s, id: o.id, repo: o.repo, ticket: o.title })));
+  for (const s of flat) {
+    const found = credentialsIn(`${s.what ?? ""} ${s.run ?? ""}`, envNames);
+    if (found.length) s.found = found;
+  }
   return groupSteps(flat);
+}
+
+const CREDENTIAL = /\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)\b/g;
+const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function distance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+/** Env files already holding a credential the step names; near spellings count (STATXPLORE_API_KEY finds STAT_PLORER_API_KEY). */
+export function credentialsIn(text, envNames) {
+  const wanted = [...new Set(text.match(CREDENTIAL) ?? [])].map(squash);
+  return [...new Set(envNames.filter((e) => wanted.some((w) => distance(w, squash(e.name)) <= 2)).map((e) => `${e.name} in ${e.file}`))];
+}
+
+/** Variable names (never values) in each non-private repo's .env and local.env. */
+export function readEnvNames(projects) {
+  return projects.filter((p) => !p.private).flatMap((p) => [".env", "local.env"].flatMap((f) => {
+    const file = join(p.repo, f);
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf8").split(/\r?\n/).map((l) => l.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/)?.[1]).filter(Boolean).map((name) => ({ name, file }));
+  }));
 }
 
 export function formatOwed(groups) {
   if (!groups.length) return "No owner steps left.";
   let n = 0;
-  return groups.flatMap((g) => [`${g.place}:`, ...g.steps.map((s) => `  ${++n}. [${s.as}] ${s.id} ${s.what || "(private)"}${s.open ? ` | open: ${s.open}` : ""}${s.run ? ` | run: ${s.run}` : ""}${s.check ? ` | check: ${s.check}` : ""}`)]).join("\n");
+  return groups.flatMap((g) => [`${g.place}:`, ...g.steps.map((s) => `  ${++n}. [${s.as}] ${s.id} ${s.what || "(private)"}${s.open ? ` | open: ${s.open}` : ""}${s.run ? ` | run: ${s.run}` : ""}${s.check ? ` | check: ${s.check}` : ""}${s.found ? ` | NOT OWED, already exists: ${s.found.join("; ")}` : ""}`)]).join("\n");
 }
 
 /** `page [config]`, or the older bare `<config.json>`; config falls back to `PEEP_HUB_JSON`, then `.peep/hub.json`. */
@@ -280,7 +312,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (!command) { console.error("usage: node plugin/hub/hub.mjs page [config.json] [--no-gh] [--now <iso>]"); process.exit(2); }
   const now = flags.now ? new Date(flags.now) : new Date();
   if (command === "owed") {
-    const groups = owedSteps(buildModel(loadConfig(config), now));
+    const cfg = loadConfig(config);
+    const groups = owedSteps(buildModel(cfg, now), readEnvNames(cfg.projects));
     console.log(args.includes("--json") ? JSON.stringify(groups, null, 2) : formatOwed(groups));
     process.exit(0);
   }
