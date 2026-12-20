@@ -52,7 +52,7 @@ Every skill cites `references/preamble.md` once and keeps only its own `Why:` li
 
 ## Hooks on Windows (AV-170)
 
-`hooks/hooks.json` registers `tweet-nudge`, `push-guard` (asks before a push to main; blocks releases, merges and deploys), `session-start` (compact), `stop-check` (the repo's `scripts/check.sh`) and `format-edit` (formats the edited file when the repo configures ruff or prettier).
+`hooks/hooks.json` registers `pre-tool` (one process per tool call: `guard-shell` and `push-guard` on Bash, PowerShell and push-capable MCP tools, `tweet-nudge` on edits), `session-start` (compact), `stop-check` (the repo's `scripts/check.sh`) and `format-edit` (formats the edited file when the repo configures ruff or prettier).
 
 - **Exec form.** Each entry is `"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/<name>.mjs"]`, not one shell string. Claude Code starts `node` directly, so Windows paths with spaces or backslashes are never re-parsed by a shell.
 - **`CLAUDE_CODE_GIT_BASH_PATH`.** Claude Code on Windows runs the Bash tool, and any hook or `scripts/check.sh`, through Git Bash. If it cannot find it, set `CLAUDE_CODE_GIT_BASH_PATH` to the full path of `bash.exe`, for example `C:\Program Files\Git\bin\bash.exe` (`setx` in PowerShell, then restart Claude Code). Owner step: AV-178.
@@ -73,7 +73,11 @@ Caps are for unattended or headless runs only (`claude -p`, a scheduled task, a 
 
 ## Push guard
 
-A push to main or master needs a green fast check, and Peep keeps no record of one, so the guard asks first. Pushes of other branches pass. Forced, deleting and bulk pushes, release pushes (`release*`, `explained-release`), `gh pr merge` (except `--auto`), merges through `gh api`, `gh release`, deploys (`wrangler deploy|publish`, `fly deploy`) and release or `push_data` scripts (not their `--dry-run`) are blocked for the owner. It runs on Bash, PowerShell and MCP tools whose name contains push, merge or deploy. `~/.peep/push-guard.off` switches it off.
+A push of HEAD to main or master passes silently when `.peep/stop-check.json` holds a green `scripts/check.sh` run for HEAD and the tree is clean outside `.peep/` (AV-197); otherwise the guard asks. Pushes of other branches pass. Release pushes (`release*`, `explained-release`) and release or `push_data` scripts pass when `.peep/release-gate.json` is green for HEAD: write it with `node "${CLAUDE_PLUGIN_ROOT}/bin/release-gate.mjs" -- <the repo's release dry run>`; without it they are blocked. Forced, deleting and bulk pushes, `gh pr merge` (except `--auto`), merges through `gh api`, `gh release` and deploys (`wrangler deploy|publish`, `fly deploy`) are blocked for the owner. It runs on Bash, PowerShell and MCP tools whose name contains push, merge or deploy. `~/.peep/push-guard.off` switches it off.
+
+## Shell guard
+
+`guard-shell` refuses `sed -i`, `perl -pi`, `awk -i inplace`, inline python/node file writes and shell writes (redirects, `tee`, `Set-Content`, `Add-Content`, `Out-File`) outside the system temp folder, a `Temp\claude` scratchpad, `/tmp` and any `logs/` folder, plus `git restore` and `git checkout -- / .` that discard work. Each refusal names the allowed route.
 
 ## Stop check
 

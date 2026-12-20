@@ -13,17 +13,13 @@ test("the Stop hook is registered in exec form (AV-165)", () => {
   expect(h).toMatchObject({ command: "node", timeout: 180 });
 });
 
-test("the push guard runs for Bash, PowerShell and only the MCP tools that can push, and fails closed (AV-167)", () => {
-  const h = entries("PreToolUse").find((e) => e.args?.[0].endsWith("hooks/push-guard.mjs"));
+test("one PreToolUse hook covers shell, edits and the MCP tools that can push, and fails closed (AV-167)", () => {
+  expect(entries("PreToolUse")).toHaveLength(1);
+  const h = entries("PreToolUse").find((e) => e.args?.[0].endsWith("hooks/pre-tool.mjs"));
   expect(h).toMatchObject({ command: "node", onFailure: "block" });
   const m = new RegExp(`^(${h.matcher})$`);
-  for (const t of ["Bash", "PowerShell", "mcp__github__push_files", "mcp__github__merge_pull_request"]) expect(t).toMatch(m);
+  for (const t of ["Bash", "PowerShell", "Edit", "Write", "MultiEdit", "mcp__github__push_files", "mcp__github__merge_pull_request"]) expect(t).toMatch(m);
   for (const t of ["mcp__claude-artifacts__publish_version", "mcp__plugin_small-business_shopify__theme_publish", "mcp__claude_ai_TickTick__update_task", "Read"]) expect(t).not.toMatch(m);
-});
-
-test("tweet-nudge runs on edits only", () => {
-  const h = entries("PreToolUse").find((e) => e.command.includes("tweet-nudge.mjs"));
-  expect(h.matcher).toBe("Edit|Write|MultiEdit");
 });
 
 test("SessionStart re-injects the ticket on compact only (AV-168)", () => {

@@ -1,9 +1,8 @@
-#!/usr/bin/env node
-// PreToolUse hook: holds pushes to main, releases, merges and deploys for the owner (AV-167). Reads the whole command; never rewrites it.
+// Holds pushes to main, releases, merges and deploys for the owner (AV-167), run from pre-tool.mjs. Reads the whole command; never rewrites it.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { repoRoot, treeHash } from "./stop-check.mjs";
 
 const GIT_PUSH = /\bgit\b[^;&|\n]*\spush\b/;
 const MESSAGE = /\s-m\s+(?:"[^"]*"|'[^']*')/g;
@@ -20,9 +19,34 @@ const SCRIPT = /(^|[/.])(release|push_data)(\.\w+)?$/;
 const norm = (s) => s.replace(/\\+/g, "/");
 const tokens = (seg) => seg.replace(/[(){}]/g, " ").match(/"[^"]*"|'[^']*'|\S+/g)?.map((t) => t.replace(/^["']|["']$/g, "")) ?? [];
 
-const currentBranch = (cwd) => {
-  try { return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", timeout: 3000 }).trim(); } catch { return ""; }
+const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", timeout: 3000 });
+const currentBranch = (dir) => {
+  try { return git(dir, "rev-parse", "--abbrev-ref", "HEAD").trim(); } catch { return ""; }
 };
+const readJson = (file) => {
+  try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; }
+};
+
+/** stop-check's last green run (.peep/stop-check.json) is this HEAD with a clean tree outside .peep/ (AV-197). */
+export function greenAt(dir) {
+  const root = repoRoot(dir);
+  if (!root) return false;
+  try {
+    if (git(root, "status", "--porcelain", "--", ".", ":(exclude).peep").trim()) return false;
+  } catch { return false; }
+  const green = readJson(join(root, ".peep", "stop-check.json")).green;
+  return Boolean(green) && green === treeHash(root);
+}
+
+/** bin/release-gate.mjs recorded a green release dry run (.peep/release-gate.json) for this HEAD. */
+export function releasedAt(dir) {
+  const root = repoRoot(dir);
+  if (!root) return false;
+  const stamp = readJson(join(root, ".peep", "release-gate.json"));
+  try { return stamp.ok === true && stamp.head === git(root, "rev-parse", "HEAD").trim(); } catch { return false; }
+}
+
+const GATE = "run `node <peep plugin>/bin/release-gate.mjs -- <the repo's release dry run>` on this HEAD first";
 
 /** The release or push_data script a segment runs, if any; reading the file (cat, grep) does not count. */
 function releaseScript(seg) {
@@ -41,25 +65,37 @@ function releaseScript(seg) {
   return t.slice(i + 1).some((x) => /^--dry(-run)?$/.test(x)) ? null : target;
 }
 
-/** Per `git push` segment: deny forced, bulk and release pushes, ask for main, allow other branches. */
+/**
+ * Per `git push` segment: deny forced and bulk pushes; a release push needs a release-gate stamp for HEAD;
+ * a push of HEAD to main passes on stop-check's green run for HEAD with a clean tree, and asks otherwise.
+ */
 export function pushDecision(cmd, env = {}, cwd = process.cwd()) {
   const branchOf = env.branchOf ?? currentBranch;
+  const green = env.green ?? greenAt;
+  const released = env.released ?? releasedAt;
   let ask = null;
   for (const seg of cmd.split(/[;&|\n]+/)) {
     const toks = tokens(seg);
     const at = toks.findIndex((t, i) => t === "push" && toks.slice(0, i).includes("git"));
     if (at < 0) continue;
     const c = toks.indexOf("-C");
-    const dir = c >= 0 && c < at ? toks[c + 1] : cwd;
+    const dir = resolve(cwd, c >= 0 && c < at ? toks[c + 1] : ".");
     const rest = toks.slice(at + 1);
     if (rest.some((t) => FORCE.test(t))) return { decision: "deny", reason: "forced, deleting or bulk pushes need the owner's yes" };
     const refs = rest.filter((t) => !t.startsWith("-")).slice(1);
     for (const ref of refs.length ? refs : ["HEAD"]) {
       if (ref.startsWith("+")) return { decision: "deny", reason: "forced pushes need the owner's yes" };
+      const src = ref.split(":")[0];
       let dst = ref.split(":").pop().replace(/^refs\/heads\//, "");
       if (dst === "HEAD") dst = branchOf(dir);
-      if (RELEASE_REF.test(dst)) return { decision: "deny", reason: `a push to ${dst} is a release and needs the owner's yes` };
-      if (!dst || /^(main|master)$/.test(dst)) ask = "a push to main needs a green fast check, and Peep keeps no record of one: confirm the check is green";
+      if (RELEASE_REF.test(dst)) {
+        if (released(dir)) continue;
+        return { decision: "deny", reason: `a push to ${dst} is a release: ${GATE}` };
+      }
+      const isHead = src === "HEAD" || src === branchOf(dir);
+      if ((!dst || /^(main|master)$/.test(dst)) && !(isHead && green(dir))) {
+        ask = "a push to main needs a green fast check, and .peep/stop-check.json has no green run for this HEAD with a clean tree: commit, let scripts/check.sh pass, then push, or confirm the check is green";
+      }
     }
   }
   return ask ? { decision: "ask", reason: ask } : { decision: "allow" };
@@ -78,7 +114,7 @@ export function decide({ tool_name: name = "", tool_input: input = {}, cwd = pro
   if (GH_RELEASE.test(cmd)) return { decision: "deny", reason: "GitHub releases need the owner's yes" };
   for (const seg of cmd.split(/[;&|\n]+/)) {
     const s = releaseScript(seg);
-    if (s) return { decision: "deny", reason: `${s} releases or pushes data and needs the owner's yes` };
+    if (s && !(env.released ?? releasedAt)(cwd)) return { decision: "deny", reason: `${s} releases or pushes data: ${GATE}` };
   }
   return GIT_PUSH.test(cmd) ? pushDecision(cmd, env, cwd) : { decision: "allow" };
 }
@@ -87,20 +123,3 @@ export function decide({ tool_name: name = "", tool_input: input = {}, cwd = pro
 export function guardOff(home = process.env.USERPROFILE ?? process.env.HOME ?? "") {
   return existsSync(join(home, ".peep", "push-guard.off"));
 }
-
-async function main() {
-  let raw = "";
-  for await (const c of process.stdin) raw += c;
-  let event;
-  try { event = JSON.parse(raw); } catch { process.exit(0); }
-  const { decision, reason } = decide(event);
-  if (decision === "allow" || guardOff()) return;
-  if (decision === "ask") {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `peep push guard: ${reason}` } }) + "\n");
-    return;
-  }
-  process.stderr.write(`peep push guard: ${reason}. Report the command for the owner to run.\n`);
-  process.exit(2);
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

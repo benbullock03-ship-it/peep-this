@@ -1,10 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { decide, guardOff } from "./push-guard.mjs";
+import { decide, greenAt, guardOff, releasedAt } from "./push-guard.mjs";
+import { treeHash } from "./stop-check.mjs";
 
 test("the owner's off switch is the file ~/.peep/push-guard.off", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "pg-"));
@@ -14,7 +14,8 @@ test("the owner's off switch is the file ~/.peep/push-guard.off", () => {
   expect(guardOff(home)).toBe(true);
 });
 
-const on = (branch) => (command, tool = "Bash") => decide({ tool_name: tool, tool_input: { command }, cwd: "C:/x" }, { branchOf: () => branch }).decision;
+const on = (branch, stamps = {}) => (command, tool = "Bash") =>
+  decide({ tool_name: tool, tool_input: { command }, cwd: "C:/x" }, { branchOf: () => branch, green: () => false, released: () => false, ...stamps }).decision;
 
 test("asks before a push to main, in any form, from Bash or PowerShell", () => {
   const sh = on("feat/x");
@@ -83,19 +84,54 @@ test("MCP: denies tools that push, merge or deploy; publishing artifacts, Shopif
   expect(decide({ tool_name: "Read", tool_input: {} }).decision).toBe("allow");
 });
 
-const run = (tool_name, command) =>
-  spawnSync("node", [fileURLToPath(new URL("./push-guard.mjs", import.meta.url))], {
-    input: JSON.stringify({ tool_name, tool_input: { command }, cwd: os.tmpdir() }),
-    encoding: "utf8",
-    env: { ...process.env, USERPROFILE: os.tmpdir(), HOME: os.tmpdir() },
-  });
-
-test("exits 2 for a denied call, prints an ask decision, 0 otherwise", () => {
-  const denied = run("Bash", "npx wrangler deploy");
-  expect([denied.status, denied.stdout]).toEqual([2, ""]);
-  expect(denied.stderr).toContain("push guard");
-  const asked = run("PowerShell", "git -C C:\\a\\b push origin main");
-  expect(asked.status).toBe(0);
-  expect(JSON.parse(asked.stdout).hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "ask" });
-  expect(run("Bash", "git status")).toMatchObject({ status: 0, stdout: "" });
+test("a green stop-check run for HEAD lets a push of HEAD to main through silently (AV-197)", () => {
+  const sh = on("main", { green: () => true });
+  expect(sh("git push origin main")).toBe("allow");
+  expect(sh("git push")).toBe("allow");
+  expect(sh("git push origin HEAD:main")).toBe("allow");
+  expect(on("feat/x", { green: () => true })("git push origin other:main")).toBe("ask");
+  expect(sh("git push --force origin main")).toBe("deny");
+  expect(sh("gh pr merge 12")).toBe("deny");
+  expect(sh("git push origin main:release")).toBe("deny");
 });
+
+test("a release-gate stamp for HEAD lets release pushes and release scripts through; force, merges and deploys stay blocked", () => {
+  const sh = on("main", { released: () => true });
+  expect(sh("git push origin main:release")).toBe("allow");
+  expect(sh("git push origin HEAD:explained-release")).toBe("allow");
+  expect(sh("python -m scripts.release --edition 2026")).toBe("allow");
+  expect(sh("npm run release")).toBe("allow");
+  expect(sh("git push origin +main:release")).toBe("deny");
+  expect(sh("git push --force origin main:release")).toBe("deny");
+  expect(sh("gh pr merge 12")).toBe("deny");
+  expect(sh("npx wrangler deploy")).toBe("deny");
+  expect(sh("git push origin main")).toBe("ask");
+});
+
+test("greenAt and releasedAt read the stamps against a real repo's HEAD and tree", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "pg-repo-"));
+  const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  fs.writeFileSync(path.join(repo, "a.txt"), "a");
+  git("add", ".");
+  git("commit", "-qm", "a");
+  fs.mkdirSync(path.join(repo, ".peep"));
+  expect(greenAt(repo)).toBe(false);
+  fs.writeFileSync(path.join(repo, ".peep", "stop-check.json"), JSON.stringify({ green: treeHash(repo) }));
+  expect(greenAt(repo)).toBe(true);
+  fs.writeFileSync(path.join(repo, "b.txt"), "dirty");
+  expect(greenAt(repo)).toBe(false);
+  fs.rmSync(path.join(repo, "b.txt"));
+
+  const stamp = (s) => fs.writeFileSync(path.join(repo, ".peep", "release-gate.json"), JSON.stringify(s));
+  expect(releasedAt(repo)).toBe(false);
+  stamp({ head: git("rev-parse", "HEAD"), ok: true, at: "x" });
+  expect(releasedAt(repo)).toBe(true);
+  stamp({ head: git("rev-parse", "HEAD"), ok: false, at: "x" });
+  expect(releasedAt(repo)).toBe(false);
+  stamp({ head: git("rev-parse", "HEAD"), ok: true, at: "x" });
+  git("commit", "-qm", "b", "--allow-empty");
+  expect(releasedAt(repo)).toBe(false);
+  expect(greenAt(repo)).toBe(false);
+  fs.rmSync(repo, { recursive: true, force: true });
+}, 30000);
