@@ -1,5 +1,6 @@
-// Per-repo check lock: node lock.mjs run <repo> [--owner <who>] -- <command...>
-// <repo>/.peep/checks.lock holds { owner, pid }; a lock whose pid is dead is cleared. Repos never wait on each other.
+// Check lock: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] -- <command...>
+// <repo>/.peep/checks.lock holds { owner, pid }; a lock whose pid is dead is cleared. The command runs in <repo>, or in
+// --cwd when the lock folder is shared (the hub locks its home so only one heavy job runs on the machine).
 // Waiters queue in <repo>/.peep/checks.queue (JSON lines) and take the lock only as the first live entry.
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -67,7 +68,7 @@ function dequeue(repo, pid) {
   } catch {}
 }
 
-export async function run(repo, owner, command, { poll = 3000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function run(repo, owner, command, { poll = 3000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), cwd = repo } = {}) {
   const pid = process.pid;
   let queued = false;
   let told = false;
@@ -84,7 +85,7 @@ export async function run(repo, owner, command, { poll = 3000, sleep = (ms) => n
   queued = false;
   try {
     return await new Promise((resolve) => {
-      const child = spawn(command.length === 1 ? command[0] : command.map((c) => (/[\s()]/.test(c) ? `"${c}"` : c)).join(" "), { cwd: repo, shell: true, stdio: "inherit" });
+      const child = spawn(command.length === 1 ? command[0] : command.map((c) => (/[\s()]/.test(c) ? `"${c}"` : c)).join(" "), { cwd, shell: true, stdio: "inherit" });
       child.on("exit", (code) => resolve(code ?? 1));
       child.on("error", () => resolve(1));
     });
@@ -97,9 +98,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   const dash = args.indexOf("--");
   if (args[0] !== "run" || !args[1] || dash < 0 || dash === args.length - 1) {
-    console.error("usage: node lock.mjs run <repo> [--owner <who>] -- <command...>");
+    console.error("usage: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] -- <command...>");
     process.exit(2);
   }
-  const o = args.indexOf("--owner");
-  process.exit(await run(args[1], o > 0 && o < dash ? args[o + 1] : "agent", args.slice(dash + 1)));
+  const opt = (name) => { const i = args.indexOf(name); return i > 0 && i < dash ? args[i + 1] : undefined; };
+  process.exit(await run(args[1], opt("--owner") ?? "agent", args.slice(dash + 1), { cwd: opt("--cwd") ?? args[1] }));
 }

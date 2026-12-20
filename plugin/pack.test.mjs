@@ -10,12 +10,20 @@ const entries = (event) => (hooks[event] ?? []).flatMap((g) => g.hooks.map((h) =
 
 test("the Stop hook is registered in exec form (AV-165)", () => {
   const h = entries("Stop").find((e) => e.args?.[0].endsWith("hooks/stop-check.mjs"));
-  expect(h).toMatchObject({ command: "node", timeout: 120 });
+  expect(h).toMatchObject({ command: "node", timeout: 180 });
 });
 
-test("the push guard is registered for Bash and MCP tools and fails closed (AV-167)", () => {
+test("the push guard runs for Bash, PowerShell and only the MCP tools that can push, and fails closed (AV-167)", () => {
   const h = entries("PreToolUse").find((e) => e.args?.[0].endsWith("hooks/push-guard.mjs"));
-  expect(h).toMatchObject({ command: "node", onFailure: "block", matcher: "Bash|mcp__.*" });
+  expect(h).toMatchObject({ command: "node", onFailure: "block" });
+  const m = new RegExp(`^(${h.matcher})$`);
+  for (const t of ["Bash", "PowerShell", "mcp__github__push_files", "mcp__github__merge_pull_request"]) expect(t).toMatch(m);
+  for (const t of ["mcp__claude-artifacts__publish_version", "mcp__plugin_small-business_shopify__theme_publish", "mcp__claude_ai_TickTick__update_task", "Read"]) expect(t).not.toMatch(m);
+});
+
+test("tweet-nudge runs on edits only", () => {
+  const h = entries("PreToolUse").find((e) => e.command.includes("tweet-nudge.mjs"));
+  expect(h.matcher).toBe("Edit|Write|MultiEdit");
 });
 
 test("SessionStart re-injects the ticket on compact only (AV-168)", () => {
@@ -79,7 +87,7 @@ test("the README documents headless settings (AV-176)", () => {
 test("hub go-all runs a whole sitting unattended (AV-179)", () => {
   expect(hub).toMatch(/^argument-hint: .*\| go-all/m);
   const sec = hub.split("## 5. go-all")[1].split("## 4. triage")[0];
-  for (const k of ["maxConcurrent", "queued", "Runs/agents/<repo>.md", "owed: you", "/code-review", "caps", "handoff of at most 25 lines", "Welsh Labour Strategy"]) expect(sec).toContain(k);
+  for (const k of ["maxConcurrent", "queued", "Runs/agents/<repo>.md", "owed: you", "/code-review", "caps", "handoff of at most 25 lines"]) expect(sec).toContain(k);
   for (const k of ["`vault`", "canvas", "`updated`", "vault.refresh", "Runs"]) expect(hub).toContain(k);
 });
 
@@ -107,12 +115,19 @@ test("go-all all mode loops over every ready ticket and closes out once (AV-184)
   expect(hub).toContain("`auto`: true makes `/peep:hub` with no arguments run `go-all`, and `go-all` runs in all mode");
 });
 
-test("full suites run through the per-repo lock, not a machine-wide one (AV-185)", () => {
-  for (const text of [hub, brief, read("./skills/ticket/references/work.md")]) {
+test("full suites run through the per-repo lock; the hub shares one lock so one heavy job runs at a time (AV-185)", () => {
+  for (const text of [brief, read("./skills/ticket/references/work.md")]) {
     expect(text).toContain("hub/lock.mjs");
     expect(text).toMatch(/only for another run in this repo/);
   }
+  expect(hub).toContain('hub/lock.mjs\\" run \\"<home>\\" --owner <repo>/<ticket id> --cwd');
   expect(`${hub}${brief}`).not.toMatch(/checks\.lock.*scratchpad/);
+});
+
+test("hub work runs as background claude -p sessions in each repo, with the done rule in the brief", () => {
+  const sec = hub.split("## 2. run")[1].split("## 3. Close out")[0];
+  for (const k of ['cd "<repo>" && claude -p --permission-mode auto', "run_in_background", "never two sessions in one repo", "Done means `scripts/check.sh` passes", "off limits", "A report without `scripts/check.sh` output", "--resume"]) expect(sec).toContain(k);
+  expect(sec).not.toMatch(/model: sonnet|SendMessage/);
 });
 
 test("one watcher per background job, stopped when it ends (AV-186)", () => {
@@ -140,7 +155,7 @@ test("owed walk-through is documented with the step line format (AV-190)", () =>
 });
 
 test("briefs open with /goal and the README names the check-in variable (AV-166)", () => {
-  expect(brief).toMatch(/^```\n\/goal <the ticket's "Done when"/m);
+  expect(brief).toMatch(/^```\r?\n\/goal <the ticket's "Done when"/m);
   expect(read("./skills/ticket/references/work.md")).toContain("`/goal <the ticket's \"Done when\"");
   expect(read("./README.md")).toContain("CLAUDE_CODE_GOAL_CHECKIN_MINUTES=10");
 });

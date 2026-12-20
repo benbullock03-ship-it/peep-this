@@ -1,91 +1,89 @@
 #!/usr/bin/env node
-// PreToolUse hook: blocks pushes, merges and deploys (AV-167). Reads the whole command; only allows or blocks, never rewrites it.
+// PreToolUse hook: holds pushes to main, releases, merges and deploys for the owner (AV-167). Reads the whole command; never rewrites it.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const WLS = /welsh[\s/]*labour[\s/]*strategy/i;
 const GIT_PUSH = /\bgit\b[^;&|\n]*\spush\b/;
 const MESSAGE = /\s-m\s+(?:"[^"]*"|'[^']*')/g;
 const GH_MERGE = /\bgh\s+pr\s+merge\b/;
-const GH_CREATE = /\bgh\s+pr\s+create\b/;
-const DEPLOY = /\bwrangler\b[^|;&\n]*\b(deploy|publish)\b/;
-const MCP_PUSH = /^mcp__.*(push|merge|deploy|publish)/i;
+const GH_API_MERGE = /\bgh\s+api\b[^;&|\n]*merge/;
+const GH_RELEASE = /\bgh\s+release\s+(create|delete|edit|upload)\b/;
+const DEPLOY = /\bwrangler\b[^|;&\n]*\b(deploy|publish)\b|\bfly(ctl)?\b[^|;&\n]*\bdeploy\b/;
+const MCP_PUSH = /(^|_)(push|merge|deploy)/i;
+const FORCE = /^(--force\S*|-f|--delete|-d|--mirror|--all|--prune|--tags)$/;
+const RELEASE_REF = /^(release\S*|explained-release)$/;
+const INTERPRETER = /(^|\/)(python[\d.]*|py|node|bash|sh|pwsh|powershell)(\.exe)?$/i;
+const SCRIPT = /(^|[/.])(release|push_data)(\.\w+)?$/;
 
 const norm = (s) => s.replace(/\\+/g, "/");
-
-const FORCE = /^(--force\S*|-f|--delete|-d|--mirror|--all|--prune|--tags)$/;
-const NEVER = /^(hawk|welsh labour strategy)$/i;
-const slash = (p) => norm(String(p)).replace(/\/+$/, "").toLowerCase();
-
-/** Repos whose hub.json entry has `branchProtection: true`, as `{ name, path }`. */
-export function protectedRepos(file) {
-  try {
-    const cfg = JSON.parse(readFileSync(file, "utf8"));
-    return (cfg.projects ?? []).filter((p) => p.branchProtection === true && !NEVER.test(p.name)).map((p) => ({ name: p.name, path: slash(resolve(dirname(file), p.repo)) }));
-  } catch { return []; }
-}
+const tokens = (seg) => seg.replace(/[(){}]/g, " ").match(/"[^"]*"|'[^']*'|\S+/g)?.map((t) => t.replace(/^["']|["']$/g, "")) ?? [];
 
 const currentBranch = (cwd) => {
   try { return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", timeout: 3000 }).trim(); } catch { return ""; }
 };
 
-/**
- * Null when every `git push` in `cmd` is a plain push of a non-main branch from a repo with branchProtection; else why not.
- * `env`: `{ hubJson, branchOf }`, both injectable.
- */
-export function prBranchPush(cmd, env = {}, cwd = process.cwd()) {
-  const repos = protectedRepos(env.hubJson ?? process.env.PEEP_HUB_JSON ?? "");
+/** The release or push_data script a segment runs, if any; reading the file (cat, grep) does not count. */
+function releaseScript(seg) {
+  const t = tokens(seg);
+  while (t.length && (t[0] === "&" || /^\w+=/.test(t[0]))) t.shift();
+  if (!t.length) return null;
+  if (/^(npm|pnpm|yarn)$/.test(t[0])) return t.find((x, i) => i > 1 && /^(release|deploy)\b/.test(x) && t.slice(1, i).includes("run")) ?? null;
+  let i = 0;
+  if (INTERPRETER.test(t[0])) {
+    i = 1;
+    while (i < t.length && t[i].startsWith("-") && t[i] !== "-m") i++;
+    if (t[i] === "-m") i++;
+  }
+  const target = t[i] ?? "";
+  if (!SCRIPT.test(target)) return null;
+  return t.slice(i + 1).some((x) => /^--dry(-run)?$/.test(x)) ? null : target;
+}
+
+/** Per `git push` segment: deny forced, bulk and release pushes, ask for main, allow other branches. */
+export function pushDecision(cmd, env = {}, cwd = process.cwd()) {
   const branchOf = env.branchOf ?? currentBranch;
-  let seen = 0;
+  let ask = null;
   for (const seg of cmd.split(/[;&|\n]+/)) {
-    const toks = seg.replace(/[(){}]/g, " ").match(/"[^"]*"|'[^']*'|\S+/g)?.map((t) => t.replace(/^["']|["']$/g, ""));
-    const at = toks?.findIndex((t, i) => t === "push" && toks.slice(0, i).includes("git")) ?? -1;
+    const toks = tokens(seg);
+    const at = toks.findIndex((t, i) => t === "push" && toks.slice(0, i).includes("git"));
     if (at < 0) continue;
-    seen++;
     const c = toks.indexOf("-C");
     const dir = c >= 0 && c < at ? toks[c + 1] : cwd;
-    const repo = repos.find((r) => slash(dir) === r.path || slash(dir).startsWith(r.path + "/"));
-    if (!repo) return "git push needs the owner's yes (no hub.json entry with branchProtection: true for this repo)";
     const rest = toks.slice(at + 1);
-    if (rest.some((t) => FORCE.test(t))) return "forced, deleting or bulk pushes need the owner's yes";
-    const pos = rest.filter((t) => !t.startsWith("-"));
-    let branch = (pos[1] ?? "HEAD").split(":").pop().replace(/^refs\/heads\//, "").replace(/^\+/, "");
-    if (branch === "HEAD") branch = branchOf(dir);
-    if (!branch || /^(main|master)$/.test(branch)) return "pushes to main need the owner's yes";
+    if (rest.some((t) => FORCE.test(t))) return { decision: "deny", reason: "forced, deleting or bulk pushes need the owner's yes" };
+    const refs = rest.filter((t) => !t.startsWith("-")).slice(1);
+    for (const ref of refs.length ? refs : ["HEAD"]) {
+      if (ref.startsWith("+")) return { decision: "deny", reason: "forced pushes need the owner's yes" };
+      let dst = ref.split(":").pop().replace(/^refs\/heads\//, "");
+      if (dst === "HEAD") dst = branchOf(dir);
+      if (RELEASE_REF.test(dst)) return { decision: "deny", reason: `a push to ${dst} is a release and needs the owner's yes` };
+      if (!dst || /^(main|master)$/.test(dst)) ask = "a push to main needs a green fast check, and Peep keeps no record of one: confirm the check is green";
+    }
   }
-  return seen ? null : "git push needs the owner's yes (command not understood)";
+  return ask ? { decision: "ask", reason: ask } : { decision: "allow" };
 }
 
-/** `{ block, reason }` for one tool call: `name` and `input` as in the hook payload. */
+/** `{ decision: "allow" | "ask" | "deny", reason }` for one tool call, as in the hook payload. */
 export function decide({ tool_name: name = "", tool_input: input = {}, cwd = process.cwd() }, env = {}) {
   if (name.startsWith("mcp__")) {
-    const hit = MCP_PUSH.test(name);
-    const wls = WLS.test(norm(JSON.stringify(input ?? {})));
-    if (hit) return { block: true, reason: `${name} pushes or merges` };
-    return wls ? { block: true, reason: "Welsh Labour Strategy never leaves the machine" } : { block: false };
+    return MCP_PUSH.test(name.split("__").pop()) ? { decision: "deny", reason: `${name} pushes, merges or deploys` } : { decision: "allow" };
   }
-  if (name !== "Bash") return { block: false };
-  const cmd = norm(String(input.command ?? ""));
-  const touchesWls = WLS.test(cmd);
-  const push = GIT_PUSH.test(cmd.replace(MESSAGE, " "));
-  const merge = GH_MERGE.test(cmd) && !/--auto\b/.test(cmd);
-  const deploy = DEPLOY.test(cmd);
-  if (touchesWls && (push || GH_MERGE.test(cmd) || GH_CREATE.test(cmd) || deploy)) {
-    return { block: true, reason: "Welsh Labour Strategy never leaves the machine" };
+  if (name !== "Bash" && name !== "PowerShell") return { decision: "allow" };
+  const cmd = norm(String(input.command ?? "")).replace(MESSAGE, " ");
+  if (GH_MERGE.test(cmd) && !/--auto\b/.test(cmd)) return { decision: "deny", reason: "gh pr merge needs the owner's yes (--auto is allowed)" };
+  if (GH_API_MERGE.test(cmd)) return { decision: "deny", reason: "a merge through gh api needs the owner's yes" };
+  if (DEPLOY.test(cmd)) return { decision: "deny", reason: "deploys need the owner's yes" };
+  if (GH_RELEASE.test(cmd)) return { decision: "deny", reason: "GitHub releases need the owner's yes" };
+  for (const seg of cmd.split(/[;&|\n]+/)) {
+    const s = releaseScript(seg);
+    if (s) return { decision: "deny", reason: `${s} releases or pushes data and needs the owner's yes` };
   }
-  if (push) {
-    const why = prBranchPush(cmd.replace(MESSAGE, " "), env, cwd);
-    if (why) return { block: true, reason: why };
-    if (!(merge || deploy)) return { block: false };
-  }
-  if (merge) return { block: true, reason: "gh pr merge needs the owner's yes (--auto is allowed)" };
-  if (deploy) return { block: true, reason: "wrangler deploy needs the owner's yes" };
-  return { block: false };
+  return GIT_PUSH.test(cmd) ? pushDecision(cmd, env, cwd) : { decision: "allow" };
 }
 
-/** The owner's off switch: while ~/.peep/push-guard.off exists, nothing is blocked. */
+/** The owner's off switch: while ~/.peep/push-guard.off exists, nothing is held. */
 export function guardOff(home = process.env.USERPROFILE ?? process.env.HOME ?? "") {
   return existsSync(join(home, ".peep", "push-guard.off"));
 }
@@ -95,11 +93,14 @@ async function main() {
   for await (const c of process.stdin) raw += c;
   let event;
   try { event = JSON.parse(raw); } catch { process.exit(0); }
-  const { block, reason } = decide(event);
-  if (block && !guardOff()) {
-    process.stderr.write(`peep push guard: ${reason}. Report the command for the owner to run.\n`);
-    process.exit(2);
+  const { decision, reason } = decide(event);
+  if (decision === "allow" || guardOff()) return;
+  if (decision === "ask") {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `peep push guard: ${reason}` } }) + "\n");
+    return;
   }
+  process.stderr.write(`peep push guard: ${reason}. Report the command for the owner to run.\n`);
+  process.exit(2);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
