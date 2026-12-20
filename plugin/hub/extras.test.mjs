@@ -1,12 +1,17 @@
 import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, parseReport, progressExcerpt, readReports } from "./extras.mjs";
 import { formatOwed, generate, owedSteps, plan } from "./hub.mjs";
 
 const NOW = new Date("2026-12-13T12:00:00Z");
 const tmp = () => mkdtempSync(join(tmpdir(), "peep-extras-"));
+const pageText = (file) => {
+  const html = readFileSync(file, "utf8");
+  return html + gunzipSync(Buffer.from(JSON.parse(html.match(/<script id="hub-data" type="application\/json">(.*?)<\/script>/)[1]).z, "base64")).toString();
+};
 
 describe("page extras", () => {
   it("parses the one-line report and ignores bad files", () => {
@@ -89,7 +94,7 @@ describe("page extras", () => {
     const p = plan(model);
     expect(p.skipped.owed.map((t) => t.id)).toEqual(["A-2"]);
     expect(p.repos[0].tickets.map((t) => t.id)).toEqual(["A-1"]);
-    expect(readFileSync(join(root, "out", "Tickets.html"), "utf8")).toContain("Copy !");
+    expect(pageText(join(root, "out", "Tickets.html"))).toContain(`"run":"setx A B"`);
     const text2 = formatOwed(owedSteps(model));
     expect(text2).toContain("GitHub:");
     expect(text2).toContain("1. [owner] A-1 Add the secret | open: https://github.com/o/r/settings/secrets/actions");
@@ -112,11 +117,10 @@ describe("page extras", () => {
       projects: [{ name: "Alpha", repo: "alpha", priority: 1 }, { name: "Wls", repo: "wls", priority: 2, private: true }],
     }));
     const { model } = generate(join(root, "hub.json"), NOW);
-    const html = readFileSync(join(root, "out", "Tickets.html"), "utf8");
+    const html = pageText(join(root, "out", "Tickets.html"));
     expect(model.progress).toHaveLength(1);
     expect(model.progress[0]).toMatchObject({ id: "A-1", stale: true, days: 5 });
     expect(model.board.rows.map((r) => r.last)).toEqual(["writing tests", ""]);
-    expect(html).toContain('id="agents"');
     expect(html).toContain("setx A B");
     expect(html).not.toContain("secret detail");
     expect(html).not.toContain("npm run secret");

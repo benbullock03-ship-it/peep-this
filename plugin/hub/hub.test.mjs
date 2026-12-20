@@ -1,9 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { credentialsIn, formatPlan, generate, parseArgs, picks, plan, readEnvNames } from "./hub.mjs";
+import { credentialsIn, formatPlan, generate, parseArgs, picks, plan, readEnvNames, ticketText } from "./hub.mjs";
+import { allPrompt, depOrder, panelModel, projectPrompt } from "./page.mjs";
 
+const pageData =(html) => JSON.parse(gunzipSync(Buffer.from(JSON.parse(html.match(/<script id="hub-data" type="application\/json">(.*?)<\/script>/)[1]).z, "base64")));
 const NOW = new Date("2026-12-04T12:00:00Z");
 const daysAgo = (n) => new Date(NOW.getTime() - n * 86400000);
 
@@ -44,31 +47,56 @@ describe("ticket hub generator", () => {
     expect(model.projects.map((p) => p.rows.map((r) => r.id))).toEqual([["A-1", "A-2", "A-3", "A-5"], ["W-1"]]);
     expect(owed.map((o) => [o.id, o.age])).toEqual([["A-3", 20], ["W-1", 5]]);
     expect(owed[0]).toMatchObject({ repo: "Alpha", anchor: "Tickets.html#t-A-3" });
-    expect(html).toContain("waits on A-1");
-    expect(html).toContain("READY");
     expect(html).toContain("First &lt;b&gt;thing&lt;/b&gt;");
-    expect(html).toContain("agent on A-5");
-    expect(html).toContain("/peep:hub go A-5");
-    expect(html.match(/class="o old"/g)).toHaveLength(1);
+    expect(html).toContain(`href="#alpha/A-2"`);
+    expect(html).toContain(`<a class="pj" href="#welsh-labour-strategy"`);
+    expect(html).not.toContain("Finished");
   });
 
-  it("shows the first word of a long agent status as the pill and the rest in a tooltip", () => {
-    const long = "in-progress (no site contract on origin/main; owner pushes owed)";
-    const root = fixture([{ repo: "Alpha", ticket: "A-5", state: long }, { repo: "Alpha", ticket: "A-1", state: "needs you" }]);
-    generate(join(root, "hub.json"), NOW);
-    const html = readFileSync(join(root, "out", "Tickets.html"), "utf8");
-    expect(html).toContain(`<span class="stt in-progress" title="${long.replace("(", "(")}">in-progress</span>`);
-    expect(html).toContain(`>needs you</span>`);
-  });
-
-  it("shows only id, title and status for the private repo", () => {
+  it("builds the two panels: a status line per project and one-line rows in dependency order", () => {
     const root = fixture();
-    generate(join(root, "hub.json"), NOW);
+    ticket(join(root, "alpha"), "A-0-zero.md", { id: "A-0", title: "After five", status: "todo", depends: "[A-5]" });
+    const panels = panelModel(generate(join(root, "hub.json"), NOW).model);
+    expect(panels.map((p) => [p.slug, p.open, p.inProgress, p.owed])).toEqual([["alpha", 5, 1, 1], ["welsh-labour-strategy", 1, 0, 1]]);
+    expect(panels[0].rows.map((r) => r.id)).toEqual(["A-1", "A-5", "A-0", "A-2", "A-3"]);
+    expect(panels[0].rows[0]).toEqual({ id: "A-1", title: "First <b>thing</b>", status: "in progress", who: "Claude" });
+    expect(panels[0].rows.find((r) => r.id === "A-3").who).toBe("you");
+    expect(depOrder([{ id: "X", depends: ["Y"] }, { id: "Y", depends: ["X"] }]).map((r) => r.id)).toEqual(["Y", "X"]);
+  });
+
+  it("builds each project's copy prompt: repo, tickets in dependency order, the working rules and a report", () => {
+    const root = fixture();
+    const { model } = generate(join(root, "hub.json"), NOW);
+    const text = projectPrompt(model, model.projects[0]);
+    expect(text).toContain(`Repo: ${join(root, "alpha").replace(/\\/g, "/")}`);
+    expect(text).toContain("1. A-1 First <b>thing</b> (in progress: resume it)\n2. A-2 Second (after A-1)\n3. A-3 Owner thing (owed to the owner");
+    expect(text).toMatch(/recommended answer on every open decision/);
+    expect(text).toMatch(/One commit per ticket/);
+    expect(text).toMatch(/Push to main once the repo's fast check/);
+    expect(text).toMatch(/release dry run/);
+    expect(text.split("\n").at(-1)).toMatch(/^End with a report/);
+    const priv = projectPrompt(model, model.projects[1]);
+    expect(priv).toContain("1. W-1 (owed to the owner");
+    expect(priv).not.toContain("Secret strategy");
+    expect(allPrompt(model)).toMatch(/^\/peep:hub go-all\n[\s\S]*- Alpha \([^)]*\): A-1, A-2, A-3, A-5\n- Welsh Labour Strategy \([^)]*\): W-1\n/);
     const html = readFileSync(join(root, "out", "Tickets.html"), "utf8");
-    expect(html).toContain("Jump all 2");
-    const row = html.match(/<div class="t minimal[^>]*data-id="W-1".*?<\/div>/s)[0];
-    expect(row).toContain("Secret strategy");
-    expect(row).not.toMatch(/mkb|waits on|W-9|\d+d</);
+    expect(html.match(/data-prompt="/g)).toHaveLength(3);
+    expect(pageData(html).prompts).toEqual({ all: allPrompt(model), alpha: text, "welsh-labour-strategy": priv });
+  });
+
+  it("keeps the opened ticket's text short and its checks, and gives a private repo none", () => {
+    const body = `---\nid: A-9\n---\n\n# A-9: Title\n\n**Why:** because.\n\n## Progress\n- 20 Dec: did a thing\n\n## Checks\n1. Page has two panels: pass (shot)\n2. Under 100 KB: fail\n\n## Notes\n${"word ".repeat(300)}\n`;
+    const t = ticketText(body);
+    expect(t.checks).toEqual(["1. Page has two panels: pass (shot)", "2. Under 100 KB: fail"]);
+    expect(t.lead).toMatch(/^\*\*Why:\*\* because\.\n\n## Notes/);
+    expect(t.lead).not.toMatch(/Progress|did a thing/);
+    expect(t.lead.length).toBeLessThan(720);
+    const root = fixture();
+    const html = readFileSync(generate(join(root, "hub.json"), NOW).cfg.out, "utf8");
+    const data = pageData(html);
+    expect(data.tickets["alpha/A-2"]).toMatchObject({ who: "Claude", deps: ["A-1"], waits: ["A-1"], lead: "" });
+    expect(data.tickets["alpha/A-2"].file).toMatch(/^file:\/\/\/.*A-2-two\.md$/);
+    expect(data.tickets["welsh-labour-strategy/W-1"]).toMatchObject({ lead: "", file: "", checks: [] });
   });
 
   it("picks one repo and two tickets for an evening, skipping repos with a running agent", () => {

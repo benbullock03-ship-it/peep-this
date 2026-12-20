@@ -57,6 +57,21 @@ function bornDays(file, now) {
 /** An unchecked checkbox that is not an owner-step line: work Claude can still do. */
 const claudeLeft = (text) => String(text).replace(/^---[\s\S]*?\n---/, "").split(/\r?\n/).some((l) => /^\s*[-*]\s*\[ \]\s+\S/.test(l) && !parseOwnerSteps(l).length);
 
+const section = (name) => new RegExp(`^##\\s+${name}\\b[^\\n]*\\n([\\s\\S]*?)(?=^##\\s|(?![\\s\\S]))`, "m");
+
+/** The opened ticket's text: the body without its log sections, cut at a line near `max`, plus its Checks list. */
+export function ticketText(text, max = 700) {
+  const body = String(text).replace(/^---[\s\S]*?\n---\s*/, "").replace(/^#\s+.+\r?\n/m, "");
+  const checks = (body.match(section("Checks"))?.[1] ?? "").split(/\r?\n/)
+    .filter((l) => /^\s*(\d+\.|[-*])\s+\S/.test(l)).map((l) => l.trim().slice(0, 160)).slice(0, 10);
+  let lead = body.replace(new RegExp(section("(?:Progress|Checks)").source, "gm"), "").replace(/\n{3,}/g, "\n\n").trim();
+  if (lead.length > max) {
+    const cut = lead.slice(0, max);
+    lead = `${cut.slice(0, cut.lastIndexOf("\n") > max / 2 ? cut.lastIndexOf("\n") : max).trimEnd()}\n...`;
+  }
+  return { lead, checks };
+}
+
 export function readTickets(folder, now) {
   if (!existsSync(folder)) return [];
   let fallback;
@@ -89,6 +104,7 @@ export function readTickets(folder, now) {
       steps: owedYou ? steps : [],
       triage: MARKS.has(fm.triage) ? fm.triage : "",
       age: CLOSED.has(status) ? 0 : bornDays(file, now),
+      file, ...ticketText(text),
     });
   }
   return out;
@@ -144,6 +160,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
         commands: minimal ? [] : t.commands,
         steps: minimal ? t.steps.map((s) => ({ ...s, what: "", open: "", run: "", check: "" })) : t.steps,
         answers: t.answers,
+        file: minimal ? "" : t.file, lead: minimal ? "" : t.lead, checks: minimal ? [] : t.checks,
       };
     });
     rows.sort((a, b) => b.inProgress - a.inProgress || natural(a.id, b.id));
@@ -162,7 +179,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
       });
     }
     const live = agents.some((a) => a.repo === p.name && a.state === "working") || (io.live ?? repoLive)(p.repo, p.name, join(cfg.home, cfg.vault?.runs ?? "Runs", "agents"), t0);
-    projects.push({ name: p.name, priority: p.priority, status: p.status, minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
+    projects.push({ name: p.name, priority: p.priority, status: p.status, repo: p.repo, tickets: p.tickets, fastCheck: p.fastCheck ?? "", minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
   }
   const owed = projects
     .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands, steps: r.steps, partial: r.partial })))
@@ -170,7 +187,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
   const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
   const privateRepos = new Set(cfg.projects.filter((p) => p.private).map((p) => p.name));
   const board = agentBoard(agents, readReports(join(cfg.home, cfg.vault?.runs ?? "Runs", "agents")), cfg.maxConcurrent, privateRepos);
-  return { generated: now, staleDays: cfg.staleDays, maxConcurrent: cfg.maxConcurrent, slots: cfg.slots, projects, owed, agents, board, gates, progress, doneWeek, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
+  return { generated: now, home: cfg.home, staleDays: cfg.staleDays, maxConcurrent: cfg.maxConcurrent, slots: cfg.slots, projects, owed, agents, board, gates, progress, doneWeek, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
 }
 
 export function picks(projects, slots, busy = new Set()) {

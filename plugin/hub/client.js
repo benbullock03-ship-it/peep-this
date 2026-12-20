@@ -1,190 +1,98 @@
-(() => {
-  const D = JSON.parse(document.getElementById("hub-data").textContent);
+(async () => {
+  const raw = JSON.parse(document.getElementById("hub-data").textContent);
+  const bytes = Uint8Array.from(atob(raw.z), (c) => c.charCodeAt(0));
+  const D = { stamp: raw.stamp, ...(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json()) };
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const root = $("#root");
-  const q = new URLSearchParams(location.search);
-  const dark = !matchMedia("(prefers-color-scheme: light)").matches;
-  root.dataset.theme = q.get("theme") || (dark ? "dark" : "light");
-  $("#theme").onclick = () => { root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; };
+  const root = document.documentElement;
+  const narrow = matchMedia("(max-width: 760px)");
 
-  const rows = () => $$(".t:not(.colh)");
-  const copy = (text, el, label) => {
-    try { navigator.clipboard.writeText(text); } catch {}
-    if (!el) return;
-    el.classList.add("copied");
-    const old = el.textContent;
-    el.textContent = "Copied";
-    setTimeout(() => { el.classList.remove("copied"); el.textContent = label ?? old; }, 1200);
+  $("#theme").onclick = () => {
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    sessionStorage.setItem("peep-theme", root.dataset.theme);
   };
 
-  let slot = D.saturday ? "saturday" : "weekday";
-  const ticked = [];
-  const marks = new Map();
-
-  function bars() {
-    const jb = $("#jbar");
-    jb.hidden = !ticked.length;
-    if (ticked.length) {
-      const cmd = `/peep:hub go ${ticked.join(" ")}`;
-      $("code", jb).textContent = `Jump ${ticked.length}: ${cmd}`;
-      jb.dataset.cmd = cmd;
-      const w = [];
-      const repos = [...new Set(ticked.map((i) => D.repoOf[i]))];
-      const s = D.slots[slot];
-      if (slot === "weekday" ? ticked.length > s.tickets || repos.length > s.repos : repos.length > s.repos) {
-        w.push(`Bigger than the ${slot === "weekday" ? "evening" : "Saturday"} slot (${s.repos} repo${s.repos > 1 ? "s" : ""}${slot === "weekday" ? `, ${s.tickets} tickets` : ""}).`);
-      }
-      const busy = repos.filter((r) => D.busy.includes(r));
-      if (busy.length) w.push(`Two agents in one repo: ${busy.join(", ")} already has one running.`);
-      for (const i of ticked) {
-        const waits = $(`.t[data-id="${CSS.escape(i)}"]`)?.dataset.waits;
-        if (waits && !waits.split(",").some((x) => ticked.includes(x))) w.push(`${i} waits on ${waits}.`);
-      }
-      $(".warn", jb).textContent = w.join(" ");
-    }
-    const tb = $("#tbar");
-    tb.hidden = !marks.size;
-    if (marks.size) {
-      const cmd = `/peep:hub triage apply ${[...marks].map(([i, m]) => `${i}=${m}`).join(" ")}`;
-      $("code", tb).textContent = `Triage ${marks.size}: ${cmd}`;
-      tb.dataset.cmd = cmd;
-    }
-  }
-
+  const fallback = (text) => {
+    const a = Object.assign(document.createElement("textarea"), { value: text });
+    a.style.cssText = "position:fixed;opacity:0";
+    document.body.append(a);
+    a.select();
+    try { document.execCommand("copy"); } catch {}
+    a.remove();
+  };
   document.addEventListener("click", (e) => {
-    const t = e.target;
-    const jump = t.closest(".jump");
-    if (jump) return copy(jump.dataset.cmd, jump, jump.classList.contains("cp") ? jump.dataset.label ?? "Copy" : "Jump");
-    const cp = t.closest("[data-copy]");
-    if (cp) return copy(cp.closest(".bar2").dataset.cmd, cp, "Copy");
-    const nb = t.closest(".nu > .btn");
-    if (nb) return copy(nb.dataset.cmd, nb, nb.textContent);
-    const mk = t.closest('[data-act="mark"]');
-    if (mk) {
-      const row = mk.closest(".t");
-      const orig = row.dataset.mark;
-      const cycle = [...new Set([orig, "do", "park", "drop"])];
-      const cur = mk.dataset.cur ?? orig;
-      const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
-      mk.dataset.cur = next;
-      mk.className = `tg mkb ${next || "un"}`;
-      mk.textContent = next || "untriaged";
-      if (next === orig) marks.delete(row.dataset.id); else marks.set(row.dataset.id, next);
-      mk.classList.toggle("changed", next !== orig);
-      return bars();
-    }
-    const sb = t.closest("[data-slot]");
-    if (sb && sb.tagName === "BUTTON") {
-      slot = sb.dataset.slot;
-      $$("button[data-slot]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.slot === slot));
-      $$(".nu").forEach((n) => { n.hidden = n.dataset.slot !== slot; });
-      return bars();
-    }
-    const chip = t.closest(".chipb[data-chip],.chipb[data-repo]");
-    if (chip) {
-      if (chip.dataset.repo) $$(".chipb[data-repo]").forEach((b) => b.setAttribute("aria-pressed", b === chip && b.getAttribute("aria-pressed") !== "true"));
-      else chip.setAttribute("aria-pressed", chip.getAttribute("aria-pressed") !== "true");
-      return filter();
-    }
+    const b = e.target.closest("[data-prompt]");
+    const text = b && D.prompts[b.dataset.prompt];
+    if (!text) return;
+    if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => fallback(text));
+    else fallback(text);
+    b.dataset.label ??= b.textContent;
+    b.textContent = "Copied";
+    clearTimeout(b.timer);
+    b.timer = setTimeout(() => { b.textContent = b.dataset.label; }, 2000);
   });
 
-  document.addEventListener("change", (e) => {
-    const ck = e.target.closest(".ck");
-    if (!ck) return;
-    const row = ck.closest(".t");
-    const id = row.dataset.id;
-    const i = ticked.indexOf(id);
-    if (ck.checked && i < 0) ticked.push(id);
-    if (!ck.checked && i >= 0) ticked.splice(i, 1);
-    row.classList.toggle("sel", ck.checked);
-    bars();
-  });
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  let lastList = "all";
 
-  $("#exp").onclick = () => $$("details.pj").forEach((d) => { d.open = true; });
-  $("#col").onclick = () => $$("details.pj").forEach((d) => { d.open = false; });
-
-  function filter() {
-    const text = $("#q").value.trim().toLowerCase();
-    const on = (k) => $(`.chipb[data-chip="${k}"]`).getAttribute("aria-pressed") === "true";
-    const repo = $('.chipb[data-repo][aria-pressed="true"]')?.dataset.repo;
-    const show = (el, untriaged) =>
-      (!text || el.dataset.text.includes(text)) &&
-      (!on("ready") || el.dataset.ready === "1") &&
-      (!on("owed") || el.dataset.owed === "1") &&
-      (!on("ip") || el.dataset.ip === "1") &&
-      (!on("untriaged") || untriaged) &&
-      (!repo || el.dataset.repo === repo);
-    let any = 0;
-    for (const r of rows()) {
-      const mk = r.querySelector(".mkb");
-      r.hidden = !show(r, !!mk && (mk.dataset.cur ?? r.dataset.mark) === "");
-      if (!r.hidden) any++;
+  function ticket(t) {
+    const a = $("#ticket");
+    const back = el("a", "back", "Back to the list");
+    back.href = `#${lastList}`;
+    const h = el("h2");
+    h.tabIndex = -1;
+    h.append(el("span", "id", t.id), " ", t.title);
+    const facts = el("dl", "facts");
+    const fact = (k, v) => facts.append(el("dt", null, k), el("dd", null, v));
+    fact("Status", t.status);
+    fact("Waits on", t.who);
+    fact("Age", `${t.age} day${t.age === 1 ? "" : "s"}`);
+    fact("Depends on", t.deps.join(", ") || "nothing");
+    if (t.waits.length) fact("Blocked by", t.waits.join(", "));
+    a.replaceChildren(back, h, facts);
+    if (t.steps.length || t.cmds.length) {
+      const ul = el("ul", "steps");
+      for (const s of t.steps) {
+        const li = el("li", null, `${s.as === "claude" ? "Claude" : "You"}: ${s.what || "step"}`);
+        if (s.run) li.append(el("code", null, s.run));
+        if (/^https?:\/\//.test(s.open)) { const o = el("a", null, s.open); o.href = s.open; o.target = "_blank"; o.rel = "noopener"; li.append(" ", o); }
+        ul.append(li);
+      }
+      for (const c of t.cmds) { const li = el("li"); li.append(el("code", null, c)); ul.append(li); }
+      a.append(el("h3", null, "Owner steps"), ul);
     }
-    for (const o of $$(".o")) { o.hidden = !show(o, false) || on("untriaged"); }
-    const side = (el) => (!text || el.dataset.text.includes(text)) && (!repo || el.dataset.repo === repo) && !on("owed") && !on("untriaged") && !on("ready");
-    for (const el of $$(".ar,.gr,.pg,.dn")) el.hidden = !side(el);
-    for (const sec of $$("#agents,#gates,#progress,#done")) {
-      const kids = $$(".ar,.gr,.pg,.dn", sec);
-      sec.hidden = kids.length > 0 && kids.every((k) => k.hidden);
+    if (t.checks.length) {
+      const ul = el("ul", "checks");
+      for (const c of t.checks) ul.append(el("li", null, c.replace(/^[-*]\s+/, "")));
+      a.append(el("h3", null, "Checks"), ul);
     }
-    for (const d of $$("details.pj")) {
-      const n = $$(".t:not(.colh):not([hidden])", d).length;
-      d.hidden = !n;
-    }
-    const ow = $("#owed");
-    if (ow) ow.hidden = !$$(".o:not([hidden])", ow).length;
-    $("#empty").hidden = any > 0;
+    if (t.lead) a.append(el("h3", null, "Ticket"), el("p", "body", t.lead));
+    if (t.file) { const f = el("a", "file", "Open the whole ticket file"); f.href = t.file; a.append(f); }
+    h.focus({ preventScroll: true });
   }
-  $("#q").addEventListener("input", filter);
 
-  let cur = -1;
-  const visible = () => rows().filter((r) => !r.hidden && r.closest("details").open && !r.closest("details").hidden);
-  function move(d) {
-    const v = visible();
-    if (!v.length) return;
-    cur = Math.min(v.length - 1, Math.max(0, (v.indexOf($(".t.cur")) < 0 ? (d > 0 ? -1 : v.length) : v.indexOf($(".t.cur"))) + d));
-    $$(".t.cur").forEach((r) => r.classList.remove("cur"));
-    v[cur].classList.add("cur");
-    v[cur].focus({ preventScroll: true });
-    v[cur].scrollIntoView({ block: "nearest" });
+  function show() {
+    const [p = "", id] = decodeURIComponent(location.hash.slice(1)).split("/");
+    const sel = p || (narrow.matches ? "" : "all");
+    const t = id && D.tickets[`${p}/${id}`];
+    if (sel && !t) lastList = sel;
+    root.dataset.view = !sel ? "projects" : t ? "ticket" : "tickets";
+    for (const a of $$(".pj")) if (a.dataset.p === sel) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    for (const s of $$(".tk")) s.hidden = sel !== "all" && s.dataset.p !== sel;
+    $("#allh").hidden = sel !== "all";
+    $("#list").hidden = !!t;
+    $("#ticket").hidden = !t;
+    if (t) ticket(t);
+    $("#main").scrollTop = 0;
   }
-  document.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== "checkbox";
-    if (typing) { if (e.key === "Escape") e.target.blur(); return; }
-    if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
-    else if (e.key === "j") move(1);
-    else if (e.key === "k") move(-1);
-    else if (e.key === "x") {
-      const r = $(".t.cur");
-      if (r) { const ck = $(".ck", r); ck.checked = !ck.checked; ck.dispatchEvent(new Event("change", { bubbles: true })); }
-    } else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && e.target.tagName !== "SUMMARY") {
-      const r = $(".t.cur");
-      if (r) copy($(".jump", r).dataset.cmd, $(".jump", r), "Jump");
-    }
-  });
-
-  $$(".rise,details.pj").forEach((el, i) => el.style.setProperty("--i", i));
-
-  const KEY = "peep-hub-state";
-  function save() {
-    const pressed = $$('.chipb[aria-pressed="true"]:not([data-slot])').map((b) => b.dataset.chip ? `c:${b.dataset.chip}` : `r:${b.dataset.repo}`);
-    sessionStorage.setItem(KEY, JSON.stringify({ theme: root.dataset.theme, q: $("#q").value, pressed, open: $$("details.pj[open]").map((d) => d.dataset.repo), y: scrollY }));
-  }
-  try {
-    const s = JSON.parse(sessionStorage.getItem(KEY) || "null");
-    sessionStorage.removeItem(KEY);
-    if (s) {
-      root.dataset.theme = s.theme;
-      $("#q").value = s.q;
-      for (const b of $$(".chipb:not([data-slot])")) b.setAttribute("aria-pressed", s.pressed.includes(b.dataset.chip ? `c:${b.dataset.chip}` : `r:${b.dataset.repo}`));
-      for (const d of $$("details.pj")) d.open = s.open.includes(d.dataset.repo);
-      root.classList.add("restored");
-      filter();
-      scrollTo(0, s.y);
-    }
-  } catch {}
+  addEventListener("hashchange", show);
+  narrow.addEventListener("change", show);
+  show();
 
   // file:// pages cannot fetch, so the generator writes <page>.stamp.js and a script tag re-reads it.
   const stampUrl = location.pathname.replace(/\.html?$/, "") + ".stamp.js";
@@ -192,10 +100,8 @@
     if (document.hidden || !stampUrl.endsWith(".stamp.js")) return;
     const s = document.createElement("script");
     s.src = `${stampUrl}?t=${Date.now()}`;
-    s.onload = () => { if (window.PEEP_STAMP && window.PEEP_STAMP !== D.stamp) { save(); location.reload(); } s.remove(); };
+    s.onload = () => { if (window.PEEP_STAMP && window.PEEP_STAMP !== D.stamp) location.reload(); s.remove(); };
     s.onerror = () => s.remove();
     document.head.append(s);
   }, 15000);
-
-  if (window.PX) PX.mount();
 })();
