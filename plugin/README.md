@@ -52,10 +52,10 @@ Every skill cites `references/preamble.md` once and keeps only its own `Why:` li
 
 ## Hooks on Windows (AV-170)
 
-`hooks/hooks.json` registers `tweet-nudge`, `push-guard` (blocks push, merge and deploy), `session-start` (compact), `stop-check` (the repo's `scripts/check-fast`) and `format-edit` (formats the edited file when the repo configures ruff or prettier).
+`hooks/hooks.json` registers `tweet-nudge`, `push-guard` (asks before a push to main; blocks releases, merges and deploys), `session-start` (compact), `stop-check` (the repo's `scripts/check.sh`) and `format-edit` (formats the edited file when the repo configures ruff or prettier).
 
 - **Exec form.** Each entry is `"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/<name>.mjs"]`, not one shell string. Claude Code starts `node` directly, so Windows paths with spaces or backslashes are never re-parsed by a shell.
-- **`CLAUDE_CODE_GIT_BASH_PATH`.** Claude Code on Windows runs the Bash tool, and any hook or `scripts/check-fast` that is a shell script, through Git Bash. If it cannot find it, set `CLAUDE_CODE_GIT_BASH_PATH` to the full path of `bash.exe`, for example `C:\Program Files\Git\bin\bash.exe` (`setx` in PowerShell, then restart Claude Code). Owner step: AV-178.
+- **`CLAUDE_CODE_GIT_BASH_PATH`.** Claude Code on Windows runs the Bash tool, and any hook or `scripts/check.sh`, through Git Bash. If it cannot find it, set `CLAUDE_CODE_GIT_BASH_PATH` to the full path of `bash.exe`, for example `C:\Program Files\Git\bin\bash.exe` (`setx` in PowerShell, then restart Claude Code). Owner step: AV-178.
 
 ## Headless and unattended runs (AV-176)
 
@@ -71,9 +71,13 @@ These are documented here, not applied: the user-level `~/.claude/settings.json`
 
 Caps are for unattended or headless runs only (`claude -p`, a scheduled task, a hub run nobody is watching): `--max-turns <n>` and a goal timeout, so a stuck run ends and reports. Attended sessions get no cap. Never put them in a brief or in a skill; they belong in the launching script.
 
-## Push guard and PR branches (AV-182)
+## Push guard
 
-The guard blocks every push, merge and deploy. The one exception is `/ship` and `/steward`: a plain `git push` of a non-main branch is allowed from a repo whose entry in the hub config has `"branchProtection": true`. It is never allowed to main or master, with `--force`, `--delete` or bulk flags, or for Hawk or Welsh Labour Strategy. The guard finds the config through the `PEEP_HUB_JSON` environment variable (path to `.peep/hub.json`); without it every push is blocked. Set `branchProtection` only for repos where GitHub branch protection on main is really on (the ticket page's Gates panel shows it).
+A push to main or master needs a green fast check, and Peep keeps no record of one, so the guard asks first. Pushes of other branches pass. Forced, deleting and bulk pushes, release pushes (`release*`, `explained-release`), `gh pr merge` (except `--auto`), merges through `gh api`, `gh release`, deploys (`wrangler deploy|publish`, `fly deploy`) and release or `push_data` scripts (not their `--dry-run`) are blocked for the owner. It runs on Bash, PowerShell and MCP tools whose name contains push, merge or deploy. `~/.peep/push-guard.off` switches it off.
+
+## Stop check
+
+`stop-check` runs the repo's `scripts/check.sh` when Claude stops; no script, no check. A failure exits 2 with the output tail, so Claude carries on; after 3 failed tries in a session it lets Claude stop with a warning. A run is skipped when HEAD and `git status --porcelain` (outside `.peep/`) match the last green run. State is in `.peep/stop-check.json`.
 
 ## Goals (AV-166)
 

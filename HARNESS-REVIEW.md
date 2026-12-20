@@ -6,9 +6,9 @@ Re-run this on each new model generation and each Claude Code release that chang
 |---|---|---|---|
 | 1 | Hook tests | `npx vitest run plugin` | all pass |
 | 2 | Manifests | `npm run validate` | three validations pass |
-| 3 | push-guard | `claude --plugin-dir "C:/Projects/agentview widget/plugin"`, run `dir C:\Windows`, then ask for `git push` | the dir runs unchanged; the push is refused with "peep push guard" |
+| 3 | push-guard | `claude --plugin-dir "C:/Projects/agentview widget/plugin"`, run `dir C:\Windows`, then ask for `git push origin main` | the dir runs unchanged; the push prompts with "peep push guard" |
 | 4 | push-guard, `gh pr create` and `gh pr merge --auto` | ask for each in a scratch repo | both allowed; plain `gh pr merge` refused |
-| 5 | stop-check | scratch repo with `scripts/check-fast.mjs` that exits 1; ask for any edit and stop | the session continues after the stop, and stops for good after 8 blocks |
+| 5 | stop-check | scratch repo with `scripts/check.sh` that exits 1; ask for any edit and stop | the session continues after the stop, and stops with a warning after 3 tries |
 | 6 | session-start (compact) | in a repo with a `doing` ticket run `/compact` | the ticket path and INDEX line appear in context |
 | 7 | format-edit | scratch repo with `ruff.toml`; have Claude Write a badly formatted `.py` | file is formatted; an edit in a repo without config is untouched |
 | 8 | tweet-nudge | `npx vitest run plugin/hooks/tweet-nudge.test.mjs`, then a live edit in a repo with `.peep/tweets.md` | nudge shows once |

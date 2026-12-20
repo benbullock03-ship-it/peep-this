@@ -14,75 +14,88 @@ test("the owner's off switch is the file ~/.peep/push-guard.off", () => {
   expect(guardOff(home)).toBe(true);
 });
 
-const bash = (command) => decide({ tool_name: "Bash", tool_input: { command } }).block;
+const on = (branch) => (command, tool = "Bash") => decide({ tool_name: tool, tool_input: { command }, cwd: "C:/x" }, { branchOf: () => branch }).decision;
 
-test("blocks pushes in any form, including chains and -C", () => {
-  expect(bash("git push")).toBe(true);
-  expect(bash('git -C "C:\\Projects\\agentview widget" push origin main')).toBe(true);
-  expect(bash("git add . && git commit -m x && git push --force")).toBe(true);
-  expect(bash("(cd x; git -c a=b push)")).toBe(true);
-  expect(bash("git status && git log")).toBe(false);
-  expect(bash("git commit -m 'push the button'")).toBe(false);
+test("asks before a push to main, in any form, from Bash or PowerShell", () => {
+  const sh = on("feat/x");
+  expect(sh("git push origin main")).toBe("ask");
+  expect(sh('git -C "C:\\Projects\\agentview widget" push origin feat/x:main')).toBe("ask");
+  expect(sh("git push origin main", "PowerShell")).toBe("ask");
+  expect(sh("git push origin feat/x && git push origin master")).toBe("ask");
+  expect(on("main")("git push")).toBe("ask");
+  expect(on("main")("(cd x; git -c a=b push)")).toBe("ask");
+  expect(on("")("git push")).toBe("ask");
 });
 
-test("blocks merges and deploys but allows pr create and merge --auto", () => {
-  expect(bash("gh pr merge 12")).toBe(true);
-  expect(bash("gh pr merge 12 --auto --squash")).toBe(false);
-  expect(bash("gh pr create --fill")).toBe(false);
-  expect(bash("npx wrangler deploy")).toBe(true);
-  expect(bash("wrangler pages publish dist")).toBe(true);
-  expect(bash("wrangler dev")).toBe(false);
+test("allows other branches, including Welsh Labour Strategy (D-195)", () => {
+  const sh = on("feat/x");
+  expect(sh("git push -u origin feat/x")).toBe("allow");
+  expect(sh("git push origin HEAD")).toBe("allow");
+  expect(sh("git -C 'C:/Projects/Welsh Labour Strategy' push origin feat/x")).toBe("allow");
+  expect(sh("git status && git log")).toBe("allow");
+  expect(sh("git commit -m 'push the button'")).toBe("allow");
 });
 
-test("always blocks Welsh Labour Strategy, either slash style", () => {
-  expect(bash("gh pr create --fill && cd 'C:\\Projects\\Welsh Labour Strategy'")).toBe(true);
-  expect(bash("git -C C:/Projects/Welsh\\ Labour\\ Strategy push")).toBe(true);
-  expect(bash("git -C 'C:/Projects/Welsh Labour Strategy' status")).toBe(false);
+test("denies forced, bulk and release pushes", () => {
+  const sh = on("main");
+  expect(sh("git add . && git commit -m x && git push --force")).toBe("deny");
+  expect(sh("git push origin +feat/x")).toBe("deny");
+  expect(sh("git push --tags")).toBe("deny");
+  expect(sh("git push origin main:release")).toBe("deny");
+  expect(sh("git push origin main:release-2026-12")).toBe("deny");
+  expect(sh("git push origin HEAD:explained-release")).toBe("deny");
+  expect(on("explained-release")("git push")).toBe("deny");
 });
 
-test("blocks MCP push tools, allows others", () => {
-  expect(decide({ tool_name: "mcp__github__push_files", tool_input: {} }).block).toBe(true);
-  expect(decide({ tool_name: "mcp__github__merge_pull_request", tool_input: {} }).block).toBe(true);
-  expect(decide({ tool_name: "mcp__github__create_pull_request", tool_input: {} }).block).toBe(false);
-  expect(decide({ tool_name: "Read", tool_input: {} }).block).toBe(false);
+test("denies merges, deploys and release scripts, not reading them", () => {
+  const sh = on("feat/x");
+  expect(sh("gh pr merge 12")).toBe("deny");
+  expect(sh("gh pr merge 12 --auto --squash")).toBe("allow");
+  expect(sh("gh pr create --fill")).toBe("allow");
+  expect(sh("gh api repos/o/r/pulls/3/merge -X PUT")).toBe("deny");
+  expect(sh("gh release create v1")).toBe("deny");
+  expect(sh("npx wrangler pages deploy dist")).toBe("deny");
+  expect(sh("wrangler pages publish dist")).toBe("deny");
+  expect(sh("wrangler dev")).toBe("allow");
+  expect(sh("fly deploy -a datamap-cymru")).toBe("deny");
+  expect(sh("python scripts/release.py")).toBe("deny");
+  expect(sh("venv/Scripts/python.exe -m scripts.release --edition 2026")).toBe("deny");
+  expect(sh("python -m scripts.push_data")).toBe("deny");
+  expect(sh("bash scripts/release.sh")).toBe("deny");
+  expect(sh("& .\\scripts\\release.ps1", "PowerShell")).toBe("deny");
+  expect(sh("npm run release")).toBe("deny");
+  expect(sh("python -m scripts.release --dry-run")).toBe("allow");
+  expect(sh("cat scripts/release.py && grep push_data scripts/*.py")).toBe("allow");
+  expect(sh("python scripts/smoke_release.py")).toBe("allow");
 });
 
-test("allows a non-main push only from a repo with branchProtection, never main, Hawk or Welsh Labour (AV-182)", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-"));
-  const repo = (n) => path.join(dir, n).replace(/\\/g, "/");
-  const hubJson = path.join(dir, "hub.json");
-  fs.writeFileSync(hubJson, JSON.stringify({ projects: [
-    { name: "Peep This", repo: repo("peep"), branchProtection: true },
-    { name: "Hawk", repo: repo("hawk"), branchProtection: true },
-    { name: "Welsh Labour Strategy", repo: repo("wls"), branchProtection: true },
-    { name: "Plain", repo: repo("plain") },
-  ] }));
-  const env = { hubJson, branchOf: () => "feat/x" };
-  const at = (cwd, command) => decide({ tool_name: "Bash", tool_input: { command }, cwd }, env).block;
-  expect(at(repo("peep"), "git push -u origin feat/x")).toBe(false);
-  expect(at(repo("peep"), "git push origin HEAD")).toBe(false);
-  expect(at(repo("peep"), `git -C "${repo("peep")}" push origin feat/x`)).toBe(false);
-  expect(at(repo("peep"), "git push origin main")).toBe(true);
-  expect(at(repo("peep"), "git push origin feat/x:main")).toBe(true);
-  expect(at(repo("peep"), "git push --force origin feat/x")).toBe(true);
-  expect(at(repo("peep"), "git push origin feat/x && git push origin main")).toBe(true);
-  expect(decide({ tool_name: "Bash", tool_input: { command: "git push origin HEAD" }, cwd: repo("peep") }, { hubJson, branchOf: () => "main" }).block).toBe(true);
-  expect(at(repo("hawk"), "git push origin feat/x")).toBe(true);
-  expect(at(repo("wls"), "git push origin feat/x")).toBe(true);
-  expect(at(repo("plain"), "git push origin feat/x")).toBe(true);
-  expect(at(repo("peep"), "git push origin feat/x && gh pr merge 3")).toBe(true);
-  expect(decide({ tool_name: "Bash", tool_input: { command: "git push origin feat/x" }, cwd: repo("peep") }, { hubJson: path.join(dir, "none.json") }).block).toBe(true);
+test("MCP: denies tools that push, merge or deploy; publishing artifacts, Shopify and TickTick pass", () => {
+  const mcp = (tool_name) => decide({ tool_name, tool_input: { path: "C:/Projects/Welsh Labour Strategy" } }).decision;
+  expect(mcp("mcp__github__push_files")).toBe("deny");
+  expect(mcp("mcp__github__merge_pull_request")).toBe("deny");
+  expect(mcp("mcp__cloudflare__create_deployment")).toBe("deny");
+  expect(mcp("mcp__cloudflare__deploy_worker")).toBe("deny");
+  expect(mcp("mcp__github__create_pull_request")).toBe("allow");
+  expect(mcp("mcp__claude-artifacts__publish_version")).toBe("allow");
+  expect(mcp("mcp__claude-artifacts__publish_files")).toBe("allow");
+  expect(mcp("mcp__plugin_small-business_shopify__theme_publish")).toBe("allow");
+  expect(mcp("mcp__claude_ai_TickTick__update_task")).toBe("allow");
+  expect(decide({ tool_name: "Read", tool_input: {} }).decision).toBe("allow");
 });
 
-test("exits 2 for a blocked call, 0 otherwise, and a backslash command is only read", () => {
-  const run = (command) =>
-    spawnSync("node", [fileURLToPath(new URL("./push-guard.mjs", import.meta.url))], {
-      input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
-      encoding: "utf8",
-      env: { ...process.env, USERPROFILE: os.tmpdir(), HOME: os.tmpdir() },
-    });
-  const blocked = run("git -C C:\\a\\b push");
-  expect([blocked.status, blocked.stdout]).toEqual([2, ""]);
-  expect(blocked.stderr).toContain("push guard");
-  expect(run("git status").status).toBe(0);
+const run = (tool_name, command) =>
+  spawnSync("node", [fileURLToPath(new URL("./push-guard.mjs", import.meta.url))], {
+    input: JSON.stringify({ tool_name, tool_input: { command }, cwd: os.tmpdir() }),
+    encoding: "utf8",
+    env: { ...process.env, USERPROFILE: os.tmpdir(), HOME: os.tmpdir() },
+  });
+
+test("exits 2 for a denied call, prints an ask decision, 0 otherwise", () => {
+  const denied = run("Bash", "npx wrangler deploy");
+  expect([denied.status, denied.stdout]).toEqual([2, ""]);
+  expect(denied.stderr).toContain("push guard");
+  const asked = run("PowerShell", "git -C C:\\a\\b push origin main");
+  expect(asked.status).toBe(0);
+  expect(JSON.parse(asked.stdout).hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "ask" });
+  expect(run("Bash", "git status")).toMatchObject({ status: 0, stdout: "" });
 });

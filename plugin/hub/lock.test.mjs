@@ -73,5 +73,9 @@ describe("per-repo check lock", () => {
     const one = spawnSync(process.execPath, [script, "run", a, "--", "echo hi && exit 4"], { encoding: "utf8" });
     expect(one.status).toBe(4);
     expect(one.stdout).toContain("hi");
+    const other = repo();
+    const moved = spawnSync(process.execPath, [script, "run", a, "--cwd", other, "--", process.execPath, "-e", "console.log(process.cwd())"], { encoding: "utf8" });
+    expect(moved.stdout.trim().toLowerCase()).toBe(other.toLowerCase());
+    expect(existsSync(lockFile(other))).toBe(false);
   }, 30000); // four child processes, one through a shell: over 5 s on a loaded Windows box
 });
