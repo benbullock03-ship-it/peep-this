@@ -14,7 +14,7 @@ run() {
 
 src=$(grep -E '^src/.*\.(ts|tsx|js|mjs)$' <<<"$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 [ -n "$src" ] && run "vitest (changed src)" npx vitest related --run --passWithNoTests $src
-grep -q '^plugin/' <<<"$changed" && run "plugin tests" npx vitest run plugin/
+grep -q '^plugin/' <<<"$changed" && run "plugin tests" npx vitest run plugin/ --exclude 'src-tauri/**'
 
 if [ ${#failed[@]} -gt 0 ]; then
   echo "FAILED: ${failed[*]}"
