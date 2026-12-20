@@ -1,9 +1,7 @@
-#!/usr/bin/env node
-// PreToolUse hook: nudges a /peep:tweet on a clash or after two failures of one tool. Never blocks; fails silent.
+// Nudges a /peep:tweet on a clash or after two failures of one tool, run from pre-tool.mjs. Never blocks; fails silent.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { editedFiles } from "../skills/goose/scripts/map.mjs";
 
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit"]);
@@ -104,9 +102,9 @@ function seenFile(sessionId) {
   return path.join(os.tmpdir(), "peep-tweet-nudge", String(sessionId).replace(/[^A-Za-z0-9-]/g, "_") + ".json");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** nudge() against the live sessions, remembering this session's nudges in the temp folder; null on any error. */
+export function liveNudge(input) {
   try {
-    const input = JSON.parse(fs.readFileSync(0, "utf8"));
     const file = seenFile(input.session_id);
     let seen = new Set();
     try { seen = new Set(JSON.parse(fs.readFileSync(file, "utf8"))); } catch {}
@@ -118,8 +116,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (ctx) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify([...seen]));
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: ctx } }));
     }
-  } catch {}
-  process.exit(0);
+    return ctx;
+  } catch { return null; }
 }
