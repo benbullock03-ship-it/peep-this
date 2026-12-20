@@ -1,7 +1,7 @@
 ---
 id: AV-198
 title: Ticket page you can read at a glance - what needs me first, repos collapsed
-status: open
+status: closed
 depends: []
 ---
 
@@ -33,3 +33,5 @@ Owner's rulings (20 Dec, AskUserQuestion):
 - [ ] Next up block
 - [ ] One collapsed row per project; rows show id, title and status only, the rest on expand
 - [ ] Tests updated; shoot screenshots at desktop and phone width in the report
+
+**Closed 20 Dec 2026 (owner triage):** replaced by AV-201.
