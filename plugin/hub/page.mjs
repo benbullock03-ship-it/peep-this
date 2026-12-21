@@ -50,6 +50,11 @@ const releaseCmd = (p) => (p && declared(p.commands?.release) ? `\`${p.commands.
 /** The repo's four commands from hub.json, an undeclared one flagged. */
 export const commandLine = (c) => `<span class="sl cmds">${Object.entries(COMMANDS).map(([k, label]) => (c[k] === UNDECLARED ? `<span class="bad"><b>${label}</b> undeclared</span>` : `<span><b>${label}</b> <code>${esc(c[k])}</code></span>`)).join("")}</span>`;
 
+const fmt = (s) => (s >= 120 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);
+
+/** A repo's speed numbers (AV-219): red over the limit, "no data" when a number is missing. */
+export const speedLine = (speed) => (speed?.length ? `<span class="sl cmds">${speed.map((s) => `<span class="${s.state === "red" ? "bad" : s.state === "nodata" ? "z" : ""}" title="${esc(s.limit === null ? "" : `limit ${fmt(s.limit)}`)}"><b>${esc(s.label)}</b> ${s.seconds === null ? "no data" : `${fmt(s.seconds)}${s.trend ? ` (${esc(s.trend)} wk)` : ""}${s.why ? ` ${esc(s.why)}` : ""}`}</span>`).join("")}</span>` : "");
+
 function rules(m, p) {
   return [
     "Follow /peep:ticket <id> for each ticket. Take the recommended answer on every open decision, and record each one in the ticket under `## Decisions taken without a ruling`.",
@@ -123,7 +128,7 @@ export function renderPage(m, now) {
   const data = JSON.stringify({ stamp: now.toISOString(), z: gzipSync(JSON.stringify({ tickets, prompts }), { level: 9 }).toString("base64") });
   const nav = [`<a class="pj" href="#all" data-p="all"><span class="pn">All projects</span>${line(total)}</a>`,
     ...panels.map((x) => `<a class="pj" href="#${esc(x.slug)}" data-p="${esc(x.slug)}"><span class="pn">${esc(x.name)}</span>${line(x)}</a>`)].join("");
-  const sections = panels.map((x, i) => `<section class="tk" data-p="${esc(x.slug)}"><div class="mh"><h2>${esc(x.name)}</h2>${line(x)}<button class="ghost" data-prompt="${esc(x.slug)}">Copy prompt</button>${m.projects[i].commands ? commandLine(m.projects[i].commands) : ""}</div>${x.rows.map((r) => `<a class="r${r.who === "you" ? " you" : ""}" href="#${esc(x.slug)}/${esc(r.id)}"><span class="id">${esc(r.id)}</span><span class="ti">${esc(r.title)}</span><span class="st">${esc(r.status)}</span><span class="who">${r.who}</span></a>`).join("")}</section>`).join("");
+  const sections = panels.map((x, i) => `<section class="tk" data-p="${esc(x.slug)}"><div class="mh"><h2>${esc(x.name)}</h2>${line(x)}<button class="ghost" data-prompt="${esc(x.slug)}">Copy prompt</button>${m.projects[i].commands ? commandLine(m.projects[i].commands) : ""}${speedLine(m.projects[i].speed)}</div>${x.rows.map((r) => `<a class="r${r.who === "you" ? " you" : ""}" href="#${esc(x.slug)}/${esc(r.id)}"><span class="id">${esc(r.id)}</span><span class="ti">${esc(r.title)}</span><span class="st">${esc(r.status)}</span><span class="who">${r.who}</span></a>`).join("")}</section>`).join("");
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

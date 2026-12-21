@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { agentBoard, checkLog, commandsOf, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { readHawk } from "./hawk.mjs";
 import { holder, machineLockHome } from "./lock.mjs";
+import { speedOf } from "./speed.mjs";
 import { formatPass, pass } from "./supervisor.mjs";
 import { renderPage } from "./page.mjs";
 import { buildSummary, closeRun, counts, latestSummary, reportText } from "./summary.mjs";
@@ -183,7 +184,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
       });
     }
     const live = agents.some((a) => a.repo === p.name && a.state === "working") || (io.live ?? repoLive)(p.repo, p.name, join(cfg.home, cfg.vault?.runs ?? "Runs", "agents"), t0);
-    projects.push({ name: p.name, priority: p.priority, status: p.status, repo: p.repo, tickets: p.tickets, commands: commandsOf(p), minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
+    projects.push({ name: p.name, priority: p.priority, status: p.status, repo: p.repo, tickets: p.tickets, commands: commandsOf(p), speed: speedOf(p.repo, { now: t0, agentsFile: join(cfg.home, cfg.vault?.runs ?? "Runs", "agents", `${p.name}.md`) }), minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
   }
   const owed = projects
     .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands, steps: r.steps, partial: r.partial })))
