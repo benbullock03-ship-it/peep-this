@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { credentialsIn, formatPlan, generate, holds, parseArgs, picks, plan, readEnvNames, ticketText } from "./hub.mjs";
+import { addDates, credentialsIn, formatPlan, generate, holds, parseArgs, picks, plan, readEnvNames, ticketText } from "./hub.mjs";
 import { allPrompt, depOrder, panelModel, projectPrompt } from "./page.mjs";
 
 const pageData =(html) => JSON.parse(gunzipSync(Buffer.from(JSON.parse(html.match(/<script id="hub-data" type="application\/json">(.*?)<\/script>/)[1]).z, "base64")));
@@ -276,5 +277,22 @@ describe("ticket hub generator", () => {
     ticket(join(root, "alpha"), "A-6-six.md", { id: "A-6", title: "Owner step", status: "todo", depends: "[]", owed: "owner" });
     const { model } = generate(join(root, "hub.json"), NOW);
     expect(model.owed.map((o) => o.id)).toContain("A-6");
+  });
+});
+
+describe("addDates", () => {
+  it("reads every file's add date in one git call and skips untracked files", () => {
+    const r = mkdtempSync(join(tmpdir(), "peep-add-"));
+    const when = "2026-11-01T12:00:00Z";
+    const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when };
+    const git = (...a) => execFileSync("git", ["-C", r, ...a], { env });
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(r, "A-1.md"), "x");
+    git("add", "A-1.md");
+    git("commit", "-qm", "one");
+    writeFileSync(join(r, "A-2.md"), "x");
+    const dates = addDates(r);
+    expect(dates.get("A-1.md")).toBe(Date.parse("2026-11-01"));
+    expect(dates.has("A-2.md")).toBe(false);
   });
 });

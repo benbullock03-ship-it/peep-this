@@ -1,9 +1,11 @@
 // Page extras (AV-180): agent reports, check logs, open PRs, progress excerpts, owner commands, done this week. Read-only.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { lockFile, pidAlive } from "./lock.mjs";
 
+const execFileAsync = promisify(execFile);
 const DAY = 86400000;
 const RUNNERS = /^(claude|setx|npm|npx|node|python|py|git|gh|cd|uv|cargo|schtasks|powershell|bash|wrangler|curl)\s/;
 
@@ -103,14 +105,16 @@ export function checkLog(repo, name) {
 
 const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 8000 });
 
-/** Open PRs with CI state, branch protection and Dependabot PRs for one repo; `run` is injectable. */
-export function ghGate(repo, run = sh) {
+const shAsync = async (cmd, args, cwd) => (await execFileAsync(cmd, args, { cwd, encoding: "utf8", timeout: 8000 })).stdout;
+
+/** Open PRs with CI state, branch protection and Dependabot PRs for one repo; `run` is injectable and may be async. */
+export async function ghGate(repo, run = shAsync) {
   try {
-    if (!run("git", ["remote"], repo).trim()) return null;
+    if (!(await run("git", ["remote"], repo)).trim()) return null;
   } catch { return null; }
   const gate = { prs: [], protection: "?", dependabot: 0 };
   try {
-    const prs = JSON.parse(run("gh", ["pr", "list", "--json", "number,title,author,statusCheckRollup", "--limit", "20"], repo));
+    const prs = JSON.parse(await run("gh", ["pr", "list", "--json", "number,title,author,statusCheckRollup", "--limit", "20"], repo));
     gate.prs = prs.map((p) => {
       const cs = (p.statusCheckRollup ?? []).map((c) => c.conclusion || c.status || c.state);
       const ci = !cs.length ? "none" : cs.some((s) => /FAILURE|ERROR|CANCELLED|TIMED_OUT/i.test(s)) ? "red" : cs.every((s) => /SUCCESS|NEUTRAL|SKIPPED/i.test(s)) ? "green" : "pending";
@@ -119,7 +123,7 @@ export function ghGate(repo, run = sh) {
     gate.dependabot = gate.prs.filter((p) => p.bot).length;
   } catch { gate.prs = null; }
   try {
-    run("gh", ["api", "repos/{owner}/{repo}/branches/main/protection"], repo);
+    await run("gh", ["api", "repos/{owner}/{repo}/branches/main/protection"], repo);
     gate.protection = "on";
   } catch (e) {
     gate.protection = /not protected|404/i.test(String(e.stderr ?? e.message)) ? "off" : "?";

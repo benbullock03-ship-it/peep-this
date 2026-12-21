@@ -33,7 +33,7 @@ describe("page extras", () => {
     expect(ownerCommands(o)).toEqual(["setx A B", "claude plugin install peep@peep-this"]);
   });
 
-  it("reads a check log, a gate from gh output, and a done list from git log", () => {
+  it("reads a check log, a gate from gh output, and a done list from git log", async () => {
     const repo = tmp();
     mkdirSync(join(repo, ".peep", "logs"), { recursive: true });
     expect(checkLog(repo, "check-fast")).toEqual({ state: "none" });
@@ -50,10 +50,12 @@ describe("page extras", () => {
       ]);
       throw Object.assign(new Error("x"), { stderr: "Branch not protected (HTTP 404)" });
     };
-    const g = ghGate(repo, run);
+    const g = await ghGate(repo, async (...a) => run(...a));
     expect(g.prs.map((p) => p.ci)).toEqual(["green", "red"]);
     expect(g).toMatchObject({ dependabot: 1, protection: "off" });
-    expect(ghGate(repo, () => "")).toBeNull();
+    expect(await ghGate(repo, () => "")).toBeNull();
+    const hung = async (c, a) => { if (a[0] === "remote") return "origin\n"; throw Object.assign(new Error("timed out"), { killed: true }); };
+    expect(await ghGate(repo, hung)).toEqual({ prs: null, protection: "?", dependabot: 0 });
 
     const log = "abc1234\tAV-1: first\ndef5678\tAV-1: more\nfff0000\tAV-2: still open\nzzz1111\tchore: no id\n";
     const known = new Map([["AV-1", { status: "done", title: "First" }], ["AV-2", { status: "todo", title: "Two" }]]);

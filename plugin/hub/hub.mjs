@@ -2,7 +2,7 @@
 // Reads the repos named in the config and writes one static page plus owed.json beside it. Never writes tickets.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentBoard, checkLog, commandsOf, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { readHawk } from "./hawk.mjs";
@@ -47,9 +47,25 @@ function indexStatuses(folder) {
   return rows;
 }
 
-function bornDays(file, now) {
-  let born;
+/** Earliest add date (ms) of each file in `folder` from one git call; renamed files are absent and fall back to `--follow`. */
+export function addDates(folder) {
+  const dates = new Map();
   try {
+    const out = execFileSync("git", ["log", "--diff-filter=A", "--relative", "--format=@%as", "--name-only", "--", "."], {
+      cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000, maxBuffer: 64 * 1024 * 1024,
+    });
+    let at = NaN;
+    for (const line of out.split(/\r?\n/)) {
+      if (line.startsWith("@")) at = Date.parse(line.slice(1));
+      else if (line && !line.includes("/")) dates.set(line, Math.min(dates.get(line) ?? Infinity, at));
+    }
+  } catch {}
+  return dates;
+}
+
+function bornDays(file, now, added = new Map()) {
+  let born = added.get(basename(file));
+  if (born === undefined) try {
     const out = execFileSync("git", ["log", "--diff-filter=A", "--follow", "--format=%as", "--", file], {
       cwd: dirname(file), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000,
     }).trim().split(/\s+/).filter(Boolean);
@@ -80,6 +96,7 @@ export function ticketText(text, max = 700) {
 export function readTickets(folder, now) {
   if (!existsSync(folder)) return [];
   let fallback;
+  let added;
   const out = [];
   for (const name of readdirSync(folder).sort()) {
     if (!name.endsWith(".md") || SKIP.has(name)) continue;
@@ -108,7 +125,7 @@ export function readTickets(folder, now) {
       commands: owedYou ? ownerCommands(text) : [],
       steps: owedYou ? steps : [],
       triage: MARKS.has(fm.triage) ? fm.triage : "",
-      age: CLOSED.has(status) ? 0 : bornDays(file, now),
+      age: CLOSED.has(status) ? 0 : bornDays(file, now, (added ??= addDates(folder))),
       file, ...ticketText(text),
     });
   }
@@ -394,6 +411,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(formatPlan(plan(model, { all: flags.slot ? false : cfg.auto === true || flags.all })));
     process.exit(0);
   }
-  const { cfg, model } = generate(config, now, flags.noGh ? {} : { gh: ghGate });
+  const gates = new Map();
+  if (!flags.noGh) {
+    const repos = loadConfig(config).projects.filter((p) => !p.private && !/^hawk$/i.test(p.name)).map((p) => p.repo);
+    await Promise.all(repos.map(async (r) => gates.set(r, await ghGate(r))));
+  }
+  const { cfg, model } = generate(config, now, flags.noGh ? {} : { gh: (r) => gates.get(r) ?? null });
   console.log(`${cfg.out}: ${model.projects.reduce((n, p) => n + p.rows.length, 0)} open tickets, ${model.owed.length} owed to you`);
 }
