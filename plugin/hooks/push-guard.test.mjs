@@ -108,6 +108,15 @@ test("asks for merges by hand; denies ungated deploys and release scripts, not r
   expect(sh("python scripts/smoke_release.py")).toBe("allow");
 });
 
+test("a | inside quotes is not a separator, but a quoted command for a shell or ssh is still read (AV-223)", () => {
+  const sh = on("feat/x");
+  expect(sh('grep -E "bundle|deploy|release" scripts/*.sh')).toBe("allow");
+  expect(sh("rg 'release|push_data' -n . | head")).toBe("allow");
+  expect(sh('bash -c "cd x && ./release.sh"')).toBe("deny");
+  expect(sh("pwsh -c 'cd C:/x; git push origin main'")).toBe("deny");
+  expect(sh('ssh box "./release.sh | tee log"')).toBe("deny");
+});
+
 test("MCP: denies tools that push, merge or deploy; publishing artifacts, Shopify and TickTick pass", () => {
   const mcp = (tool_name) => decide({ tool_name, tool_input: { path: "C:/Projects/Welsh Labour Strategy" } }).decision;
   expect(mcp("mcp__github__push_files")).toBe("deny");

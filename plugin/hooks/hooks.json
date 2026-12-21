@@ -4,7 +4,7 @@
       {
         "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|mcp__.*__.*(push|merge|deploy).*",
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool.mjs"], "timeout": 5, "onFailure": "block" }
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool.mjs"], "timeout": 15, "onFailure": "block" }
         ]
       }
     ],

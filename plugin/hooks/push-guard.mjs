@@ -21,6 +21,22 @@ const SCRIPT = /(^|[/.])(release|push_data)(\.\w+)?$/;
 const norm = (s) => s.replace(/\\+/g, "/");
 const tokens = (seg) => seg.replace(/[(){}]/g, " ").match(/"[^"]*"|'[^']*'|\S+/g)?.map((t) => t.replace(/^["']|["']$/g, "")) ?? [];
 
+const RUNNER = /(^|\/)(bash|sh|zsh|pwsh|powershell|cmd|ssh|eval|wsl)(\.exe)?$/i;
+
+/**
+ * The command's segments, split on ; & | and newlines outside quotes, so `grep -E "a|release"` is one segment. A quoted
+ * argument to a shell or ssh is a command too: its segments follow, marked nested, so `bash -c "x && ./release.sh"` is still seen.
+ */
+export function segments(cmd, nested = false) {
+  const out = [];
+  for (const text of cmd.match(/(?:"[^"]*"|'[^']*'|[^;&|\n"'])+/g) ?? []) {
+    out.push({ text, nested });
+    const words = text.replace(/"[^"]*"|'[^']*'|[(){}]/g, " ").split(/\s+/);
+    if (words.some((w) => RUNNER.test(w))) for (const q of text.match(/"[^"]*"|'[^']*'/g) ?? []) out.push(...segments(q.slice(1, -1), true));
+  }
+  return out;
+}
+
 const CD = /^(cd|chdir|set-location|sl|push-location|pushd)$/i;
 const POP = /^(popd|pop-location)$/i;
 
@@ -122,8 +138,8 @@ export function pushDecision(cmd, env = {}, cwd = process.cwd(), v = verdict()) 
   const green = env.green ?? ((d) => gatedAt(d) || greenAt(d));
   const released = env.released ?? releasedAt;
   let cur = cwd;
-  for (const seg of cmd.split(/[;&|\n]+/)) {
-    cur = cdTarget(seg, cur) ?? cur;
+  for (const { text: seg, nested } of segments(cmd)) {
+    if (!nested) cur = cdTarget(seg, cur) ?? cur;
     const toks = tokens(seg);
     const at = toks.findIndex((t, i) => t === "push" && toks.slice(0, i).includes("git"));
     if (at < 0) continue;
@@ -164,8 +180,8 @@ export function decide({ tool_name: name = "", tool_input: input = {}, cwd = pro
   if (GH_MERGE.test(cmd) && !/--auto\b/.test(cmd)) v.ask("gh pr merge without --auto is the owner's call (--auto is allowed)");
   if (GH_API_MERGE.test(cmd)) v.ask("a merge through gh api is the owner's call");
   let cur = cwd;
-  for (const seg of cmd.split(/[;&|\n]+/)) {
-    cur = cdTarget(seg, cur) ?? cur;
+  for (const { text: seg, nested } of segments(cmd)) {
+    if (!nested) cur = cdTarget(seg, cur) ?? cur;
     const what = GH_RELEASE_DELETE.test(seg) ? "delete" : DEPLOY.test(seg) ? "a deploy" : GH_RELEASE.test(seg) ? "a GitHub release" : releaseScript(seg);
     if (what === "delete") v.ask("deleting a GitHub release is the owner's call");
     else if (what) releaseGate(what, cur, env, v);
