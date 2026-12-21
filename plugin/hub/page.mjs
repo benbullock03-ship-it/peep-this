@@ -71,6 +71,28 @@ export function allPrompt(m) {
 
 const line = (c) => `<span class="sl"><span><b>${c.open}</b> open</span><span${c.inProgress ? "" : ' class="z"'}><b>${c.inProgress}</b> in progress</span><span${c.owed ? "" : ' class="z"'}><b>${c.owed}</b> owed to you</span></span>`;
 
+const count = (n, label, warn) => `<span class="${n ? (warn ? "bad" : "") : "z"}"><b>${n}</b> ${label}</span>`;
+const when = (iso) => (iso ? esc(stamp(new Date(iso))) : "never");
+
+/** The Hawk panel: freshness per site, worst stale sources, server runs, held refreshes, API spend. */
+export function hawkPanel(h) {
+  const fresh = h.stale
+    ? h.stale.sites.map((s) => `<div class="hr"><span class="hn">${esc(s.site)}</span><span class="sl">${count(s.fresh, "fresh")}${count(s.stale, "stale", true)}${count(s.noProbe, "no probe")}</span></div>`).join("")
+      + (h.stale.worst.length ? `<h3>Most behind</h3>${h.stale.worst.map((w) => `<div class="hr hw"><span class="lag">${w.lag}d</span><span class="ti" title="${esc(w.name)}">${esc(w.name)}</span><span class="hsite">${esc(w.site)}</span></div>`).join("")}` : "")
+    : `<p class="hx">No freshness check yet</p>`;
+  const runs = h.timers === null ? `<p class="hx bad">Server not answering</p>`
+    : h.timers.length ? h.timers.map((t) => `<div class="hr"><span class="hn">${esc(t.unit)}</span><span class="sl"><span>next <b>${when(t.next)}</b></span><span>last ${when(t.last)}</span></span></div>`).join("")
+    : `<p class="hx">No Hawk timers on the server</p>`;
+  const held = h.held === null ? `<p class="hx">Hawk database unreadable</p>`
+    : h.held.length ? h.held.map((x) => `<div class="hr"><span class="ti">${esc(x)}</span></div>`).join("") : `<p class="hx">Nothing held</p>`;
+  const { usd, cap } = h.spend;
+  const pct = usd === null ? 0 : Math.min(100, (usd / cap) * 100);
+  const spend = usd === null ? `<p class="hx bad">Spend log unreadable</p>`
+    : `<div class="hr"><span class="sl"><span><b>$${usd.toFixed(2)}</b> of $${cap} this month</span></span></div><div class="bar${pct >= 75 ? " bad" : ""}"><span style="width:${pct.toFixed(1)}%"></span></div>`;
+  return `<aside class="hawk" aria-label="Hawk"><div class="mh"><h2>Hawk</h2><span class="sl">${h.stale ? `checked ${when(h.stale.at)}` : ""}</span></div>`
+    + `<h3>Freshness</h3>${fresh}<h3>Server runs</h3>${runs}<h3>Held</h3>${held}<h3>API spend</h3>${spend}</aside>`;
+}
+
 export function renderPage(m, now) {
   const panels = panelModel(m);
   const total = counts(m.projects.flatMap((p) => p.rows));
@@ -102,8 +124,9 @@ ${asset("./hub.css")}
 </style></head>
 <body>
 <header class="top"><h1>Tickets</h1><span class="meta">${total.open} open &middot; ${total.inProgress} in progress &middot; ${total.owed} owed to you &middot; ${esc(stamp(now))}</span><button class="primary" data-prompt="all">Copy prompt for all</button><button class="ghost" id="theme" aria-label="Switch light or dark">Theme</button></header>
-<div class="cols">
+<div class="cols${m.hawk ? " with-hawk" : ""}">
 <nav class="side" aria-label="Projects">${nav}</nav>
+${m.hawk ? hawkPanel(m.hawk) : ""}
 <main class="main" id="main">
 <div id="list"><a class="back back-p" href="#">Projects</a><div class="mh" id="allh"><h2>All open tickets</h2></div>${sections}</div>
 <article id="ticket" hidden></article>

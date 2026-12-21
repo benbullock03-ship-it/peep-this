@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
+import { readHawk } from "./hawk.mjs";
 import { renderPage } from "./page.mjs";
 
 const CLOSED = new Set(["done", "frozen", "deferred", "parked", "withdrawn", "superseded", "dropped", "complete", "closed", "archived"]);
@@ -202,6 +203,7 @@ export function picks(projects, slots, busy = new Set()) {
 export function generate(configPath, now = new Date(), io = {}) {
   const cfg = loadConfig(configPath);
   const model = buildModel(cfg, now, undefined, io);
+  if (cfg.hawk) model.hawk = (io.hawk ?? readHawk)(cfg.hawk, cfg.hawkSsh, now);
   mkdirSync(dirname(cfg.out), { recursive: true });
   writeFileSync(cfg.out, renderPage(model, now));
   writeFileSync(cfg.out.replace(/\.html?$/, "") + ".stamp.js", `window.PEEP_STAMP=${JSON.stringify(now.toISOString())};\n`);
