@@ -19,6 +19,14 @@ const SCRIPT = /(^|[/.])(release|push_data)(\.\w+)?$/;
 const norm = (s) => s.replace(/\\+/g, "/");
 const tokens = (seg) => seg.replace(/[(){}]/g, " ").match(/"[^"]*"|'[^']*'|\S+/g)?.map((t) => t.replace(/^["']|["']$/g, "")) ?? [];
 
+/** The directory a `cd <dir>` segment moves to, relative to `cur`, or null when the segment is not a cd. */
+const cdTarget = (seg, cur) => {
+  const t = tokens(seg);
+  if (t[0] !== "cd") return null;
+  const arg = t.slice(1).find((x) => !/^\/[dD]$|^-[LP]$/.test(x));
+  return arg ? resolve(cur, norm(arg).replace(/^\/([a-zA-Z])\//, "$1:/")) : null;
+};
+
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", timeout: 3000 });
 const currentBranch = (dir) => {
   try { return git(dir, "rev-parse", "--abbrev-ref", "HEAD").trim(); } catch { return ""; }
@@ -27,12 +35,12 @@ const readJson = (file) => {
   try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; }
 };
 
-/** stop-check's last green run (.peep/stop-check.json) is this HEAD with a clean tree outside .peep/ (AV-197). */
+/** stop-check's last green run (.peep/stop-check.json) is this HEAD with no tracked changes outside .peep/ (AV-197). */
 export function greenAt(dir) {
   const root = repoRoot(dir);
   if (!root) return false;
   try {
-    if (git(root, "status", "--porcelain", "--", ".", ":(exclude).peep").trim()) return false;
+    if (git(root, "status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude).peep").trim()) return false;
   } catch { return false; }
   const green = readJson(join(root, ".peep", "stop-check.json")).green;
   return Boolean(green) && green === treeHash(root);
@@ -74,12 +82,14 @@ export function pushDecision(cmd, env = {}, cwd = process.cwd()) {
   const green = env.green ?? greenAt;
   const released = env.released ?? releasedAt;
   let ask = null;
+  let cur = cwd;
   for (const seg of cmd.split(/[;&|\n]+/)) {
+    cur = cdTarget(seg, cur) ?? cur;
     const toks = tokens(seg);
     const at = toks.findIndex((t, i) => t === "push" && toks.slice(0, i).includes("git"));
     if (at < 0) continue;
     const c = toks.indexOf("-C");
-    const dir = resolve(cwd, c >= 0 && c < at ? toks[c + 1] : ".");
+    const dir = resolve(cur, c >= 0 && c < at ? toks[c + 1] : ".");
     const rest = toks.slice(at + 1);
     if (rest.some((t) => FORCE.test(t))) return { decision: "deny", reason: "forced, deleting or bulk pushes need the owner's yes" };
     const refs = rest.filter((t) => !t.startsWith("-")).slice(1);
@@ -112,9 +122,11 @@ export function decide({ tool_name: name = "", tool_input: input = {}, cwd = pro
   if (GH_API_MERGE.test(cmd)) return { decision: "deny", reason: "a merge through gh api needs the owner's yes" };
   if (DEPLOY.test(cmd)) return { decision: "deny", reason: "deploys need the owner's yes" };
   if (GH_RELEASE.test(cmd)) return { decision: "deny", reason: "GitHub releases need the owner's yes" };
+  let cur = cwd;
   for (const seg of cmd.split(/[;&|\n]+/)) {
+    cur = cdTarget(seg, cur) ?? cur;
     const s = releaseScript(seg);
-    if (s && !(env.released ?? releasedAt)(cwd)) return { decision: "deny", reason: `${s} releases or pushes data: ${GATE}` };
+    if (s && !(env.released ?? releasedAt)(cur)) return { decision: "deny", reason: `${s} releases or pushes data: ${GATE}` };
   }
   return GIT_PUSH.test(cmd) ? pushDecision(cmd, env, cwd) : { decision: "allow" };
 }

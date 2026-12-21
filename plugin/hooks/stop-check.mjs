@@ -15,11 +15,11 @@ export function repoRoot(cwd) {
   }
 }
 
-/** Hash of HEAD plus `git status --porcelain`, leaving out .peep/ where this hook keeps its state; null outside git. */
+/** Hash of HEAD plus `git status --porcelain` without untracked files, leaving out .peep/ where this hook keeps its state; null outside git. */
 export function treeHash(root) {
   try {
     const git = (...a) => execFileSync("git", ["-C", root, ...a], { encoding: "utf8", timeout: 5000 });
-    return createHash("sha256").update(git("rev-parse", "HEAD") + git("status", "--porcelain", "--", ".", ":(exclude).peep")).digest("hex");
+    return createHash("sha256").update(git("rev-parse", "HEAD") + git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude).peep")).digest("hex");
   } catch { return null; }
 }
 

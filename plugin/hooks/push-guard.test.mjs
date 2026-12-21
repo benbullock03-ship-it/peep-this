@@ -108,6 +108,26 @@ test("a release-gate stamp for HEAD lets release pushes and release scripts thro
   expect(sh("git push origin main")).toBe("ask");
 });
 
+test("a leading cd <dir> picks the repo whose stamps are read, for release scripts and pushes (AV-204)", () => {
+  const seen = [];
+  const env = { branchOf: () => "main", green: (d) => (seen.push(d), true), released: (d) => (seen.push(d), true) };
+  const run = (command) => (seen.length = 0, decide({ tool_name: "Bash", tool_input: { command }, cwd: "C:/other" }, env));
+  const norm = (d) => d.replace(/\\/g, "/");
+  run("cd C:/Projects/pollmapuk && sh scripts/release.sh");
+  expect(seen.map(norm)).toEqual(["C:/Projects/pollmapuk"]);
+  run('cd "C:\\Projects\\poll map"; git push origin main');
+  expect(seen.map(norm)).toEqual(["C:/Projects/poll map"]);
+  run("cd C:\\Projects\\pollmapuk && git push origin main");
+  expect(seen.map(norm)).toEqual(["C:/Projects/pollmapuk"]);
+  run("cd C:/a && cd sub && git push origin main");
+  expect(seen.map(norm)).toEqual(["C:/a/sub"]);
+  run("git push origin main");
+  expect(seen.map(norm)).toEqual(["C:/other"]);
+  expect(run("cd C:/Projects/pollmapuk && git push origin main").decision).toBe("allow");
+  expect(decide({ tool_name: "Bash", tool_input: { command: "cd C:/p && sh scripts/release.sh" }, cwd: "C:/other" }, { released: (d) => /\/p$/.test(norm(d)) }).decision).toBe("allow");
+  expect(decide({ tool_name: "Bash", tool_input: { command: "cd C:/p && sh scripts/release.sh" }, cwd: "C:/other" }, { released: (d) => /other$/.test(norm(d)) }).decision).toBe("deny");
+});
+
 test("greenAt and releasedAt read the stamps against a real repo's HEAD and tree", () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "pg-repo-"));
   const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
@@ -119,9 +139,14 @@ test("greenAt and releasedAt read the stamps against a real repo's HEAD and tree
   expect(greenAt(repo)).toBe(false);
   fs.writeFileSync(path.join(repo, ".peep", "stop-check.json"), JSON.stringify({ green: treeHash(repo) }));
   expect(greenAt(repo)).toBe(true);
-  fs.writeFileSync(path.join(repo, "b.txt"), "dirty");
-  expect(greenAt(repo)).toBe(false);
+  fs.writeFileSync(path.join(repo, "b.txt"), "untracked");
+  expect(greenAt(repo)).toBe(true);
+  expect(treeHash(repo)).toBe(JSON.parse(fs.readFileSync(path.join(repo, ".peep", "stop-check.json"), "utf8")).green);
   fs.rmSync(path.join(repo, "b.txt"));
+  fs.writeFileSync(path.join(repo, "a.txt"), "changed");
+  expect(greenAt(repo)).toBe(false);
+  fs.writeFileSync(path.join(repo, "a.txt"), "a");
+  expect(greenAt(repo)).toBe(true);
 
   const stamp = (s) => fs.writeFileSync(path.join(repo, ".peep", "release-gate.json"), JSON.stringify(s));
   expect(releasedAt(repo)).toBe(false);
