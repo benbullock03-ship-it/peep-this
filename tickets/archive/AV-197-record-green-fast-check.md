@@ -1,9 +1,11 @@
 ---
 id: AV-197
 title: Record a green fast check so the push guard can allow a push to main
-status: open
+status: closed
 depends: []
 ---
+
+**Archived 21 Dec 2026 (owner sign-off):** done in commits `7ef5e29` and `915ab06` (one PreToolUse hook, green and release stamps, push guard reads the stamp). The push guard itself stays off until one clean push proves the stamp (owner decision 9 of 21 Dec); that is not this ticket's job.
 
 # AV-197 — The push guard knows when the fast check is green
 

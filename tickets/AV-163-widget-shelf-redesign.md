@@ -2,7 +2,6 @@
 id: AV-163
 title: Widget redesign from the Shelf look (design/hub-view, variant c)
 status: deferred
-owed: you
 depends: [AV-161]
 ---
 
