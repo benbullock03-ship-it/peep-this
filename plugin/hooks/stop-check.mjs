@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Stop hook: runs the repo's scripts/check.sh through the heavy-job lock and exits 2 on failure so the session carries on (AV-165, AV-206). Fails open.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { freemem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { machineLockHome } from "../hub/lock.mjs";
+import { acquire, bashPath, FLOOR_GB, machineLockHome, readQueue, release } from "../hub/lock.mjs";
 
 export const MAX_TRIES = 3;
 
@@ -56,23 +57,42 @@ export function gatedAt(dir) {
   } catch { return false; }
 }
 
-const LOCK = fileURLToPath(new URL("../hub/lock.mjs", import.meta.url));
-
-/** The check runs through the machine-wide heavy-job lock (AV-206): stop checks in several repos queue, never run together. */
-export function lockedArgs(root, file, env = process.env) {
-  const bash = env.CLAUDE_CODE_GIT_BASH_PATH || "bash";
-  const home = machineLockHome(env);
-  const floor = setupKey(root, "lock.floor");
-  return [LOCK, "run", home, "--owner", `${path.basename(root)}/stop-check`, "--cwd", root, ...(floor ? ["--floor", floor] : []), "--", bash, path.relative(root, file).replace(/\\/g, "/")];
+/** Kills `pid` and every process under it; bash's own kill would leave check.sh's children running outside the lock. */
+export function killTree(pid, platform = process.platform) {
+  try {
+    if (platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", timeout: 10000 });
+    else process.kill(-pid, "SIGKILL");
+  } catch {}
 }
 
-function defaultRun(file, cwd, timeout = 170000) {
-  const bash = process.env.CLAUDE_CODE_GIT_BASH_PATH;
-  if (bash && path.isAbsolute(bash) && !fs.existsSync(bash)) return { ok: true, unknown: true, output: "" };
-  const r = spawnSync(process.execPath, lockedArgs(cwd, file), { cwd, encoding: "utf8", timeout });
-  // A check that could not start or outlasts the hook is unknown, not failed: fail open.
-  if (r.error || r.signal || r.status === null) return { ok: true, unknown: true, output: "" };
-  return { ok: r.status === 0, output: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-30).join("\n") };
+const UNKNOWN = { ok: true, unknown: true, output: "" };
+
+/**
+ * Tries the machine-wide heavy-job lock once (AV-206); busy, queued or under the memory floor returns `busy` at once rather than
+ * wait at every turn end. On the hook's own timeout the whole check tree is killed before the lock is let go.
+ */
+async function defaultRun(file, root, timeout = 170000, env = process.env) {
+  const configured = env.CLAUDE_CODE_GIT_BASH_PATH;
+  if (configured && path.isAbsolute(configured) && !fs.existsSync(configured)) return UNKNOWN;
+  const home = machineLockHome(env);
+  const floor = Number(setupKey(root, "lock.floor") ?? FLOOR_GB);
+  if (freemem() / 2 ** 30 < floor || readQueue(home).length || !acquire(home, `${path.basename(root)}/stop-check`)) return { ...UNKNOWN, busy: true };
+  try {
+    return await new Promise((done) => {
+      let output = "";
+      const child = spawn(bashPath(env) || "bash", [path.relative(root, file).replace(/\\/g, "/")], { cwd: root, detached: process.platform !== "win32", windowsHide: true });
+      child.stdout.on("data", (b) => { output += b; });
+      child.stderr.on("data", (b) => { output += b; });
+      const timer = setTimeout(() => { killTree(child.pid); done(UNKNOWN); }, timeout);
+      child.on("error", () => { clearTimeout(timer); done(UNKNOWN); });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        done(code === null ? UNKNOWN : { ok: code === 0, output: output.trim().split("\n").slice(-30).join("\n") });
+      });
+    });
+  } finally {
+    release(home);
+  }
 }
 
 const stateFile = (root) => path.join(root, ".peep", "stop-check.json");
@@ -97,9 +117,10 @@ function stopCheckSetting(root) {
 }
 
 const deferred = (secs) => `scripts/check.sh gave no result within ${secs} s (slow, queued behind another heavy job, or bash missing), so nothing was stamped. Run check-gate before pushing to main.`;
+const deferredBusy = "scripts/check.sh was deferred: another heavy job holds the machine lock (or memory is under the floor), so nothing was stamped. Run check-gate before pushing to main.";
 
 /** `{ code, message?, systemMessage? }`; `run`, `hash` and `gated` are injectable. */
-export function check(event, { run = defaultRun, hash = treeHash, gated = gatedAt, timeout } = {}) {
+export async function check(event, { run = defaultRun, hash = treeHash, gated = gatedAt, timeout } = {}) {
   const root = repoRoot(event.cwd || process.cwd());
   const script = root && path.join(root, "scripts", "check.sh");
   if (!script || !fs.existsSync(script)) return { code: 0 };
@@ -112,11 +133,11 @@ export function check(event, { run = defaultRun, hash = treeHash, gated = gatedA
   const tries = state.tries?.[sid] ?? 0;
   if (event.stop_hook_active && tries >= MAX_TRIES) return { code: 0, systemMessage: giveUp };
   const limit = timeout ?? setting.timeout;
-  const r = run(script, root, limit);
+  const r = await run(script, root, limit);
   if (r.ok) {
     const { [sid]: _, ...others } = state.tries ?? {};
     writeState(root, { green: r.unknown ? state.green : h, tries: others });
-    return r.unknown ? { code: 0, systemMessage: deferred(Math.round((limit ?? 170000) / 1000)) } : { code: 0 };
+    return r.unknown ? { code: 0, systemMessage: r.busy ? deferredBusy : deferred(Math.round((limit ?? 170000) / 1000)) } : { code: 0 };
   }
   if (tries >= MAX_TRIES) return { code: 0, systemMessage: giveUp };
   writeState(root, { ...state, tries: { ...state.tries, [sid]: tries + 1 } });
@@ -128,7 +149,7 @@ async function main() {
   let raw = "";
   for await (const c of process.stdin) raw += c;
   try {
-    const { code, message, systemMessage } = check(JSON.parse(raw));
+    const { code, message, systemMessage } = await check(JSON.parse(raw));
     if (message) process.stderr.write(message + "\n");
     if (systemMessage) process.stdout.write(JSON.stringify({ systemMessage }) + "\n");
     process.exit(code);
