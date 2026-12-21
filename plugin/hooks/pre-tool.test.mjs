@@ -21,6 +21,7 @@ test("exits 2 for a push-guard denial, prints an ask decision, 0 otherwise", () 
   expect(asked.status).toBe(0);
   expect(JSON.parse(asked.stdout).hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "ask" });
   expect(run("Bash", { command: "git status" })).toMatchObject({ status: 0, stdout: "" });
+  expect(run("Edit", { file_path: "a.md" })).toMatchObject({ status: 0, stderr: "" });
 });
 
 test("exits 2 with the allowed route for a guard-shell block, on Bash and PowerShell", () => {

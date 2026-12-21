@@ -65,7 +65,7 @@ export function twoMisses(transcript) {
 }
 
 /** The additionalContext to give Claude, or null. `seen` holds this session's past nudge keys and is updated. */
-export function nudge(input, { sessionsDir, projectsDir, now = Date.now(), seen = new Set() }) {
+export function nudge(input, { sessionsDir, projectsDir, now = Date.now(), seen = new Set(), env = process.env }) {
   const root = repoRoot(input.cwd || process.cwd());
   if (!root) return null;
   const others = peers(root, input.session_id, sessionsDir);
@@ -91,9 +91,13 @@ export function nudge(input, { sessionsDir, projectsDir, now = Date.now(), seen 
   const miss = input.transcript_path && twoMisses(input.transcript_path);
   if (miss && !seen.has("stuck:" + miss.id)) {
     seen.add("stuck:" + miss.id);
-    lines.push(others.length
-      ? `peep: ${miss.tool} failed twice in a row. A live session shares this repo: post a stuck tweet with /peep:tweet before a third try.`
-      : `peep: ${miss.tool} failed twice in a row. Rather than a third try, suggest the user /clear and start fresh, carrying over what was learned.`);
+    // Nobody answers a /clear suggestion in a headless (`claude -p`, as pre-tool.mjs's `headless`) or subagent run; the worker would stop on it.
+    // Not imported from pre-tool.mjs: it imports this module while its own top-level await is pending, which deadlocks.
+    lines.push(/^sdk/.test(env.CLAUDE_CODE_ENTRYPOINT ?? "") || input.agent_id
+      ? `peep: ${miss.tool} failed twice in a row. Rather than a third try, post a stuck tweet with /peep:tweet, record it under ## Progress in the ticket, and move on to work that does not depend on it.`
+      : others.length
+        ? `peep: ${miss.tool} failed twice in a row. A live session shares this repo: post a stuck tweet with /peep:tweet before a third try.`
+        : `peep: ${miss.tool} failed twice in a row. Rather than a third try, suggest the user /clear and start fresh, carrying over what was learned.`);
   }
   return lines.length ? lines.join("\n") : null;
 }

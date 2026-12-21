@@ -14,7 +14,7 @@ import { buildSummary, closeRun, counts, latestSummary, reportText } from "./sum
 
 const CLOSED = new Set(["done", "frozen", "deferred", "parked", "withdrawn", "superseded", "dropped", "complete", "closed", "archived"]);
 const NOT_READY = new Set(["blocked", "held"]);
-const IN_PROGRESS = new Set(["in-progress", "doing", "started"]);
+export const IN_PROGRESS = new Set(["in-progress", "doing", "started"]);
 const SKIP = new Set(["INDEX.md", "RUN-PROMPT.md", "README.md"]);
 const ID = /[A-Z]+-\d+|\d+/g;
 const MARKS = new Set(["do", "park", "drop"]);

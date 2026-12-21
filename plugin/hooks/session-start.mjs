@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { frontmatter, IN_PROGRESS } from "../hub/hub.mjs";
 
 function setupKey(root, key) {
   try {
@@ -20,7 +21,7 @@ export function context(cwd) {
   const out = [];
   for (const n of names) {
     const text = fs.readFileSync(path.join(dir, n), "utf8");
-    if (!/^---\r?\n[\s\S]*?^status:\s*doing\s*$[\s\S]*?^---/m.test(text)) continue;
+    if (!IN_PROGRESS.has(frontmatter(text).status?.toLowerCase())) continue;
     const id = text.match(/^id:\s*(\S+)/m)?.[1] ?? n.split("-").slice(0, 2).join("-");
     let index = "";
     try { index = fs.readFileSync(path.join(dir, "INDEX.md"), "utf8").split(/\r?\n/).find((l) => l.includes(id)) ?? ""; } catch {}

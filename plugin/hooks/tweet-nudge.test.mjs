@@ -32,7 +32,7 @@ function session(pid, sessionId, lines) {
 }
 const call = (id, name) => line({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input: {} }] } });
 const result = (id, err) => line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: err }] } });
-const opts = (seen = new Set()) => ({ sessionsDir, projectsDir, now, seen });
+const opts = (seen = new Set(), env = {}) => ({ sessionsDir, projectsDir, now, seen, env });
 const edit = (file, extra = {}) => ({ session_id: "me", cwd: root, tool_name: "Edit", tool_input: { file_path: file }, ...extra });
 
 test("clash: a peer edited the same file in the last 30 minutes, nudged once", () => {
@@ -71,6 +71,16 @@ test("stuck alone suggests /clear; a success or a different tool between is not 
   expect(nudge({ ...input, transcript_path: t2 }, opts())).toBeNull();
   const t3 = session(1, "me", [call("a", "Bash"), result("a", true), call("b", "Bash"), result("b", false)]);
   expect(nudge({ ...input, transcript_path: t3 }, opts())).toBeNull();
+});
+
+test("stuck in a headless or subagent run says tweet, record and move on, never /clear (AV-224)", () => {
+  const t = session(1, "me", [call("a", "Bash"), result("a", true), call("b", "Bash"), result("b", true)]);
+  const input = { session_id: "me", cwd: root, tool_name: "Bash", tool_input: {}, transcript_path: t };
+  for (const [i, o] of [[input, opts(new Set(), { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" })], [{ ...input, agent_id: "sub1" }, opts()]]) {
+    const text = nudge(i, o);
+    expect(text).toMatch(/stuck tweet.*record it.*move on/);
+    expect(text).not.toMatch(/\/clear/);
+  }
 });
 
 test("outside a git repo or with unreadable files it stays silent", () => {

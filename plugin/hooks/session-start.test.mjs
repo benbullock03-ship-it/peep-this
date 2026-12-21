@@ -24,6 +24,14 @@ test("names the doing ticket and its INDEX line", () => {
   expect(out).not.toContain("AV-01-a");
 });
 
+test("finds a ticket in any in-progress status the hub uses, not only doing (AV-224)", () => {
+  put("AV-03-c.md", "in-progress");
+  put("AV-04-d.md", "started");
+  put("AV-05-e.md", "blocked");
+  const out = context(repo);
+  expect([out.includes("AV-03-c.md"), out.includes("AV-04-d.md"), out.includes("AV-05-e.md")]).toEqual([true, true, false]);
+});
+
 test("prints nothing without a doing ticket or a tickets folder", () => {
   put("AV-01-a.md", "open");
   expect(context(repo)).toBe("");
