@@ -2,11 +2,13 @@
 // <repo>/.peep/checks.lock holds { owner, pid, since }; a lock whose pid is dead, or older than the stale limit, is cleared.
 // The command runs in <repo>, or in --cwd when the lock folder is shared (machineLockHome: one heavy job on the machine).
 // Waiters queue in <repo>/.peep/checks.queue (JSON lines) and take the lock only as the first live entry, with free memory at or over the floor.
+// `request` queues a heavy job in <lock home>/.peep/jobs.queue for the orchestrator's `drain` (AV-211); `--retry` retries transient failures (AV-217).
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { freemem, homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatRetry, withRetry } from "./retry.mjs";
 
 export const lockFile = (repo) => join(repo, ".peep", "checks.lock");
 
@@ -84,7 +86,56 @@ function dequeue(repo, pid) {
   } catch {}
 }
 
-export async function run(repo, owner, command, { poll = 3000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), cwd = repo, floor = FLOOR_GB, free = freemem, staleMinutes = STALE_MINUTES } = {}) {
+/** Git Bash on Windows, so `./venv/...`, `(cd x && y)` and `-m pkg.mod` behave as in the repo's docs; null elsewhere or when absent. */
+export function bashPath(env = process.env, platform = process.platform, exists = existsSync) {
+  if (platform !== "win32") return null;
+  for (const p of [env.CLAUDE_CODE_GIT_BASH_PATH, "C:/Program Files/Git/bin/bash.exe"]) if (p && exists(p)) return p;
+  return null;
+}
+
+/** `[file, args]` to spawn: bash -c with single-quoted words when bash is given, else one cmd/sh line with a leading ./ made native. */
+export function commandLine(command, bash, platform = process.platform) {
+  if (bash) return [bash, ["-c", command.length === 1 ? command[0] : command.map((c) => (/^[\w./:=@%+-]+$/.test(c) ? c : `'${c.replace(/'/g, "'\\''")}'`)).join(" ")]];
+  let line = command.length === 1 ? command[0] : command.map((c) => (/[\s()]/.test(c) ? `"${c}"` : c)).join(" ");
+  if (platform === "win32") line = line.replace(/^(\.\.?\/\S*)/, (p) => p.replace(/\//g, "\\"));
+  return [line, []];
+}
+
+/**
+ * A bare repo name (no slash, not a folder here) is looked up in hub.json (`PEEP_HUB_JSON`, else ./.peep/hub.json) by
+ * project name or repo folder name, then under `PEEP_PROJECTS_DIR` (default C:/Projects); anything else is used as given.
+ */
+export function resolveRepo(arg, { env = process.env, cwd = process.cwd(), exists = existsSync, read = (f) => readFileSync(f, "utf8") } = {}) {
+  if (!arg || /[\\/]/.test(arg) || isAbsolute(arg) || exists(resolve(cwd, arg))) return arg;
+  const hub = resolve(cwd, env.PEEP_HUB_JSON || join(".peep", "hub.json"));
+  try {
+    const p = JSON.parse(read(hub)).projects?.find((x) => [x.name, basename(String(x.repo))].some((n) => String(n).toLowerCase() === arg.toLowerCase()));
+    if (p) return resolve(dirname(hub), p.repo);
+  } catch {}
+  const guess = join(env.PEEP_PROJECTS_DIR || "C:/Projects", arg);
+  return exists(guess) ? guess : arg;
+}
+
+/** Spawns one command, echoing its output and keeping the last 8 KB for the retry classifier: `{ code, signal, output }`. */
+export function spawnJob(command, cwd, bash = bashPath()) {
+  const [file, args] = commandLine(command, bash);
+  return new Promise((done) => {
+    let output = "";
+    const keep = (out) => (b) => { out.write(b); output = (output + b).slice(-8192); };
+    const child = spawn(file, args, { cwd, shell: !bash, stdio: ["inherit", "pipe", "pipe"] });
+    child.stdout.on("data", keep(process.stdout));
+    child.stderr.on("data", keep(process.stderr));
+    child.on("close", (code, signal) => done({ code: code ?? 1, signal, output }));
+    child.on("error", (e) => done({ code: 1, signal: null, output: output + String(e.message) }));
+  });
+}
+
+export async function run(repo, owner, command, opts = {}) {
+  return (await runJob(repo, owner, command, opts)).code;
+}
+
+/** run() with the child's `{ code, signal, output }`; the lock is held only while the command runs. */
+export async function runJob(repo, owner, command, { poll = 3000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), cwd = repo, floor = FLOOR_GB, free = freemem, staleMinutes = STALE_MINUTES, exec = spawnJob } = {}) {
   const pid = process.pid;
   let queued = false;
   let told = "";
@@ -105,24 +156,86 @@ export async function run(repo, owner, command, { poll = 3000, sleep = (ms) => n
   dequeue(repo, pid);
   queued = false;
   try {
-    return await new Promise((resolve) => {
-      const child = spawn(command.length === 1 ? command[0] : command.map((c) => (/[\s()]/.test(c) ? `"${c}"` : c)).join(" "), { cwd, shell: true, stdio: "inherit" });
-      child.on("exit", (code) => resolve(code ?? 1));
-      child.on("error", () => resolve(1));
-    });
+    return await exec(command, cwd);
   } finally {
     done();
   }
 }
 
+/** Runs under the lock and retries transient failures (AV-217), releasing the lock during each backoff. */
+export function runWithRetry(repo, owner, command, opts = {}, retryOpts = {}) {
+  const floor = opts.floor ?? FLOOR_GB;
+  const free = opts.free ?? freemem;
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const waitMemory = async () => { while (free() / 2 ** 30 < floor) await sleep(opts.poll ?? 3000); };
+  return withRetry(() => runJob(repo, owner, command, opts), { waitMemory, ...retryOpts });
+}
+
+// Heavy-job requests (AV-211): a worker queues a named job and moves on; the orchestrator drains the queue one at a time.
+export const jobsFile = (home) => join(home, ".peep", "jobs.queue");
+
+export function readJobs(home) {
+  let text = "";
+  try { text = readFileSync(jobsFile(home), "utf8"); } catch {}
+  return text.split("\n").flatMap((l) => { try { const j = JSON.parse(l); return j?.id && Array.isArray(j.command) ? [j] : []; } catch { return []; } });
+}
+
+/** Queues `{ name, repo, command, owner, report }` and returns the job with its id; never runs it. */
+export function request(home, { name, repo, command, owner = "agent", report = "" }, now = Date.now()) {
+  const job = { id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name, repo, command, owner, report, since: now };
+  mkdirSync(dirname(jobsFile(home)), { recursive: true });
+  appendFileSync(jobsFile(home), JSON.stringify(job) + "\n");
+  return job;
+}
+
+const dropJob = (home, id) => writeFileSync(jobsFile(home), readJobs(home).filter((j) => j.id !== id).map((j) => JSON.stringify(j) + "\n").join(""));
+
+/** Runs every queued job in arrival order through the lock with retries, appends each result line to the job's report, and returns the lines. */
+export async function drain(home, { runOne = (j) => runWithRetry(home, `${j.owner}/${j.name}`, j.command, { cwd: j.repo }), now = () => new Date() } = {}) {
+  const lines = [];
+  for (let job = readJobs(home)[0]; job; job = readJobs(home)[0]) {
+    const r = await runOne(job);
+    const line = `heavy job ${job.name} (${job.command.join(" ")}): ${r.ok ? "green" : "red"}, ${formatRetry(r)}, ${now().toISOString().slice(0, 16).replace("T", " ")}`;
+    if (job.report) { mkdirSync(dirname(job.report), { recursive: true }); appendFileSync(job.report, `\n${line}\n`); }
+    dropJob(home, job.id);
+    lines.push(line);
+  }
+  return lines;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   const dash = args.indexOf("--");
-  if (args[0] !== "run" || !args[1] || dash < 0 || dash === args.length - 1) {
-    console.error("usage: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] [--floor <GB>] [--stale <minutes>] -- <command...>");
+  const opt = (name) => { const i = args.indexOf(name); return i > 0 && (dash < 0 || i < dash) ? args[i + 1] : undefined; };
+  const num = (name, d) => (opt(name) !== undefined && Number.isFinite(Number(opt(name))) ? Number(opt(name)) : d);
+  const usage = "usage: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] [--floor <GB>] [--stale <minutes>] [--retry] -- <command...>\n"
+    + "       node lock.mjs request <repo> --name <job> [--owner <who>] [--report <file>] -- <command...>\n"
+    + "       node lock.mjs drain | jobs";
+  const home = machineLockHome();
+  if (args[0] === "jobs") {
+    for (const j of readJobs(home)) console.log(`${j.name} [${j.owner}] ${j.repo}: ${j.command.join(" ")}`);
+    process.exit(0);
+  }
+  if (args[0] === "drain") {
+    for (const l of await drain(home)) console.log(l);
+    process.exit(0);
+  }
+  if (!["run", "request"].includes(args[0]) || !args[1] || dash < 0 || dash === args.length - 1 || (args[0] === "request" && !opt("--name"))) {
+    console.error(usage);
     process.exit(2);
   }
-  const opt = (name) => { const i = args.indexOf(name); return i > 0 && i < dash ? args[i + 1] : undefined; };
-  const num = (name, d) => (opt(name) !== undefined && Number.isFinite(Number(opt(name))) ? Number(opt(name)) : d);
-  process.exit(await run(args[1], opt("--owner") ?? "agent", args.slice(dash + 1), { cwd: opt("--cwd") ?? args[1], floor: num("--floor", FLOOR_GB), staleMinutes: num("--stale", STALE_MINUTES) }));
+  const repo = resolveRepo(args[1]);
+  const command = args.slice(dash + 1);
+  if (args[0] === "request") {
+    const job = request(home, { name: opt("--name"), repo: resolve(repo), command, owner: opt("--owner") ?? "agent", report: opt("--report") ? resolve(opt("--report")) : "" });
+    console.log(`queued heavy job ${job.name} (${job.id}); the orchestrator runs it under the lock and writes the result to ${job.report || "its drain output"}`);
+    process.exit(0);
+  }
+  const opts = { cwd: opt("--cwd") ? resolveRepo(opt("--cwd")) : repo, floor: num("--floor", FLOOR_GB), staleMinutes: num("--stale", STALE_MINUTES) };
+  if (args.includes("--retry")) {
+    const r = await runWithRetry(repo, opt("--owner") ?? "agent", command, opts);
+    console.error(formatRetry(r));
+    process.exit(r.code);
+  }
+  process.exit(await run(repo, opt("--owner") ?? "agent", command, opts));
 }

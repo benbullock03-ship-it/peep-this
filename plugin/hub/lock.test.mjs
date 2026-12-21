@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { acquire, holder, lockFile, release, run } from "./lock.mjs";
+import { acquire, bashPath, commandLine, drain, holder, lockFile, readJobs, release, request, resolveRepo, run } from "./lock.mjs";
 
 const repo = () => mkdtempSync(join(tmpdir(), "peep-lock-"));
 
@@ -110,6 +110,67 @@ describe("per-repo check lock", () => {
     expect(slept).toBe(2);
     expect(said).toEqual(["checks lock: waiting, 2.0 GB free is under the 3 GB floor"]);
   });
+
+  it("resolves a bare repo name through hub.json, then the projects folder; a path is kept (live bug, 21 Dec)", () => {
+    const vault = repo();
+    mkdirSync(join(vault, ".peep"));
+    writeFileSync(join(vault, ".peep", "hub.json"), JSON.stringify({ projects: [{ name: "datamap.uk", repo: "C:/Projects/datamapuk" }] }));
+    const at = (arg, exists = () => false) => resolveRepo(arg, { env: {}, cwd: vault, exists: (p) => p.endsWith("hub.json") || exists(p) });
+    expect(at("datamapuk").replace(/\\/g, "/")).toBe("C:/Projects/datamapuk");
+    expect(at("datamap.uk").replace(/\\/g, "/")).toBe("C:/Projects/datamapuk");
+    expect(resolveRepo("pollmapuk", { env: { PEEP_PROJECTS_DIR: "D:/P" }, cwd: vault, exists: (p) => p.replace(/\\/g, "/") === "D:/P/pollmapuk" }).replace(/\\/g, "/")).toBe("D:/P/pollmapuk");
+    expect(resolveRepo("C:/x/y", { env: {}, cwd: vault })).toBe("C:/x/y");
+    expect(resolveRepo("nowhere", { env: {}, cwd: vault, exists: () => false })).toBe("nowhere");
+  });
+
+  it("runs through bash on Windows when it exists, else makes a leading ./ native for cmd", () => {
+    expect(bashPath({}, "linux", () => true)).toBe(null);
+    expect(bashPath({ CLAUDE_CODE_GIT_BASH_PATH: "B:/bash.exe" }, "win32", () => true)).toBe("B:/bash.exe");
+    expect(bashPath({}, "win32", () => false)).toBe(null);
+    expect(commandLine(["./venv/Scripts/python.exe", "-m", "scripts.x"], "B:/bash.exe")).toEqual(["B:/bash.exe", ["-c", "./venv/Scripts/python.exe -m scripts.x"]]);
+    expect(commandLine(["node", "-e", "it's (x)"], "B")).toEqual(["B", ["-c", "node -e 'it'\\''s (x)'"]]);
+    expect(commandLine(["./venv/Scripts/python.exe -m scripts.x"], null, "win32")).toEqual([".\\venv\\Scripts\\python.exe -m scripts.x", []]);
+  });
+
+  it("queues heavy-job requests and drains them in order, writing each result to the worker's report (AV-211)", async () => {
+    const home = repo();
+    const report = join(home, "reports", "S-1.md");
+    request(home, { name: "full", repo: home, command: ["npm", "test"], owner: "datamapuk/S-1", report }, 1);
+    request(home, { name: "build", repo: home, command: ["npm", "run", "build"], owner: "pollmap/9" }, 2);
+    expect(readJobs(home).map((j) => j.name)).toEqual(["full", "build"]);
+    const ran = [];
+    const lines = await drain(home, {
+      runOne: async (j) => { ran.push(j.name); return j.name === "full" ? { ok: true, code: 0, retries: ["rate limit"], cause: "ok", gaveUp: false } : { ok: false, code: 1, retries: [], cause: "check failed", gaveUp: false }; },
+      now: () => new Date("2026-12-21T10:00:00Z"),
+    });
+    expect(ran).toEqual(["full", "build"]);
+    expect(lines[0]).toBe("heavy job full (npm test): green, retries: 1 (rate limit); passed, 2026-12-21 10:00");
+    expect(lines[1]).toMatch(/^heavy job build .*: red, retries: 0; stopped: check failed/);
+    expect(readFileSync(report, "utf8")).toContain(lines[0]);
+    expect(readJobs(home)).toEqual([]);
+  });
+
+  it("the CLI queues a request and returns at once", () => {
+    const home = repo();
+    const script = fileURLToPath(new URL("./lock.mjs", import.meta.url));
+    const r = spawnSync(process.execPath, [script, "request", home, "--name", "full", "--owner", "x/T-1", "--", "npm", "test"], { encoding: "utf8", env: { ...process.env, PEEP_LOCK_HOME: home } });
+    expect(r.status).toBe(0);
+    expect(readJobs(home)).toMatchObject([{ name: "full", owner: "x/T-1", command: ["npm", "test"] }]);
+  });
+
+  it("a queued job runs for real under the lock when the orchestrator drains, and its result lands in the report", () => {
+    const home = repo();
+    const env = { ...process.env, PEEP_LOCK_HOME: home };
+    const script = fileURLToPath(new URL("./lock.mjs", import.meta.url));
+    const report = join(home, "T-2.md");
+    spawnSync(process.execPath, [script, "request", home, "--name", "quick", "--report", report, "--", process.execPath, "-e", "process.exit(0)"], { env });
+    const d = spawnSync(process.execPath, [script, "drain"], { encoding: "utf8", env });
+    expect(d.status).toBe(0);
+    expect(d.stdout).toMatch(/heavy job quick .*: green, retries: 0; passed/);
+    expect(readFileSync(report, "utf8")).toMatch(/heavy job quick .*green/);
+    expect(existsSync(lockFile(home))).toBe(false);
+    expect(readJobs(home)).toEqual([]);
+  }, 30000);
 
   it("two jobs started together run one after the other", async () => {
     const home = repo();

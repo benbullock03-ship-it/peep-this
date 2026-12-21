@@ -53,6 +53,53 @@ describe("ticket hub generator", () => {
     expect(html).not.toContain("Finished");
   });
 
+  it("lists each repo's four commands, uses a declared one and flags a missing one as undeclared (AV-214)", () => {
+    const root = fixture();
+    const cfg = JSON.parse(readFileSync(join(root, "hub.json"), "utf8"));
+    Object.assign(cfg.projects[0], { fastCheck: "npm run build", fullCheck: "none", smoke: "curl -fsS https://a.example" });
+    writeFileSync(join(root, "hub.json"), JSON.stringify(cfg));
+    const { model } = generate(join(root, "hub.json"), NOW);
+    expect(model.projects[0].commands).toEqual({ fastCheck: "npm run build", fullCheck: "none", release: "undeclared", smoke: "curl -fsS https://a.example" });
+    expect(model.projects[1].commands.fastCheck).toBe("undeclared");
+    const html = readFileSync(join(root, "out", "Tickets.html"), "utf8");
+    expect(html).toContain("<b>check-fast</b> <code>npm run build</code>");
+    expect(html).toContain(`<span class="bad"><b>release</b> undeclared</span>`);
+    const text = projectPrompt(model, model.projects[0]);
+    expect(text).toContain("the fast check (`npm run build`)");
+    expect(text).toContain("the smoke check `curl -fsS https://a.example`");
+    expect(text).toContain("the declared release command");
+  });
+
+  it("a repo whose fullCheck is ci:<workflow> closes out on CI's verdict, with no local suite in its brief (AV-210)", () => {
+    const root = fixture();
+    const cfg = JSON.parse(readFileSync(join(root, "hub.json"), "utf8"));
+    cfg.projects[0].fullCheck = "ci:Check full";
+    writeFileSync(join(root, "hub.json"), JSON.stringify(cfg));
+    const { model } = generate(join(root, "hub.json"), NOW);
+    const text = projectPrompt(model, model.projects[0]);
+    expect(text).toMatch(/The full check is CI's workflow "Check full": run no suite locally\. .*ci-check\.mjs" "Check full"/);
+    expect(projectPrompt(model, model.projects[1])).not.toContain("ci-check");
+  });
+
+  it("generates the owner lists from owed tickets only, and a closed one drops out on the next run (AV-212)", () => {
+    const root = fixture();
+    writeFileSync(join(root, "alpha", "tickets", "A-6-six.md"), "---\nid: A-6\ntitle: Set the token\nstatus: open\nowed: you\n---\n\n- [ ] Set CF token | run: `gh secret set CF_TOKEN` | as: owner\n");
+    generate(join(root, "hub.json"), NOW);
+    const md = () => readFileSync(join(root, "out", "owed.md"), "utf8");
+    const tasks = () => JSON.parse(readFileSync(join(root, "out", "ticktick.json"), "utf8"));
+    expect(md()).toMatch(/^## At the computer\n/);
+    expect(md()).toContain("- Alpha A-6: Set the token (");
+    expect(md()).toContain("  - `gh secret set CF_TOKEN`");
+    expect(md()).toContain("- Welsh Labour Strategy W-1 (");
+    expect(md()).not.toContain("Secret strategy");
+    expect(tasks()).toContainEqual({ title: "Alpha: Set the token", details: "gh secret set CF_TOKEN\n/peep:hub go A-6" });
+    expect(tasks()).toContainEqual({ title: "Welsh Labour Strategy: W-1", details: "/peep:hub go W-1" });
+    ticket(join(root, "alpha"), "A-6-six.md", { id: "A-6", title: "Set the token", status: "done", owed: "you" });
+    generate(join(root, "hub.json"), NOW);
+    expect(md()).not.toContain("A-6");
+    expect(tasks().map((t) => t.title)).not.toContain("Alpha: Set the token");
+  });
+
   it("shows the heavy-job lock's holder and age in the header, and nothing when it is free (AV-206)", () => {
     const root = fixture();
     generate(join(root, "hub.json"), NOW, { lock: () => ({ owner: "datamap/W-112", minutes: 4 }) });

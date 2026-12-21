@@ -1,7 +1,7 @@
 ---
 id: AV-214
 title: Every repo declares the same four commands in the hub's setup file
-status: open
+status: done
 depends: []
 ---
 
@@ -20,3 +20,15 @@ depends: []
 **May touch:** `plugin/hub/` config reader and example, `plugin/skills/hub/SKILL.md`, `plugin/bin/release-gate.mjs`, hub page generator, tests, the vault's `.peep/hub.json` for the agentview entry only.
 
 **Depends:** none. Links: AV-205, AV-210, pollmapuk 109, datamapuk S-344, datamap.cymru W-124, HK-73.
+
+## Decisions taken without a ruling
+
+- The keys keep their names (`fastCheck`, `fullCheck`) and gain `release` and `smoke`; the page labels them check-fast, check-full, release, smoke. Renaming would break every repo's entry.
+- `check-gate` and `release-gate` still take the command after `--`; the hub brief and copy prompt fill it from hub.json, because a gate cannot find the vault's hub.json from inside a repo.
+- A release or smoke that is `none` or undeclared is not run, and the brief says so.
+
+## Done 2026-12-21
+
+- `commandsOf` in `plugin/hub/extras.mjs`; the model carries `commands` per project; `plugin/hub/page.mjs` lists the four in each project header (undeclared flagged) and the copy prompt uses them.
+- Example config and `plugin/skills/hub/SKILL.md` name the four keys. The vault's `.peep/hub.json` Peep This entry has `release: none`, `smoke: none`.
+- Test: `hub.test.mjs` "lists each repo's four commands, uses a declared one and flags a missing one as undeclared (AV-214)". `bash scripts/check.sh`: all legs passed (319 tests).

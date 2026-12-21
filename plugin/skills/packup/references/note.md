@@ -17,6 +17,10 @@ First command: /peep:ducks   (when the next step is clear; else the exact comman
 Then: /peep:ticket <next id>   (or /peep:ducks if no ticket is next)
 ```
 
+## Orchestrator handoff (the hub's evening pack-up, AV-218)
+
+When the session is a `/peep:hub` orchestrator, the note instead holds these lines, each "none" when empty, copied from the tree: `Open workers:` (`hub-run.json` agents not done, with repo, ticket, state), `Queued lock jobs:` (`node "${CLAUDE_PLUGIN_ROOT}/hub/lock.mjs" jobs`), `Owed:` (the generated `owed.md`, ids and commands), `Next picks:` (`hub.mjs plan`), `Start:` (the morning's first command, normally `/peep:hub go-all`). The same lines go in the day's Runs note as its final `## Handoff` (frontmatter `date`, `projects`, `tickets`). Then run `node "${CLAUDE_PLUGIN_ROOT}/hub/handoff.mjs" check .peep/handoff.md "<Runs note>"` and fix what it names.
+
 ## Rules
 
 - Under 25 lines. If it is longer, cut, do not wrap.

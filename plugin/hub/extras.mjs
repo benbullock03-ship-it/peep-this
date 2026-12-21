@@ -7,6 +7,11 @@ import { lockFile, pidAlive } from "./lock.mjs";
 const DAY = 86400000;
 const RUNNERS = /^(claude|setx|npm|npx|node|python|py|git|gh|cd|uv|cargo|schtasks|powershell|bash|wrangler|curl)\s/;
 
+/** The four commands every repo declares in hub.json (AV-214); `none` is a declaration, a missing key never is. */
+export const COMMANDS = { fastCheck: "check-fast", fullCheck: "check-full", release: "release", smoke: "smoke" };
+export const UNDECLARED = "undeclared";
+export const commandsOf = (p) => Object.fromEntries(Object.keys(COMMANDS).map((k) => [k, typeof p[k] === "string" && p[k].trim() ? p[k].trim() : UNDECLARED]));
+
 /** `<ticket> | <status> | <time> | <last line>` is the first line of Runs/agents/<repo>.md (AV-164). */
 export function parseReport(text) {
   const first = String(text ?? "").split(/\r?\n/).find((l) => l.trim());

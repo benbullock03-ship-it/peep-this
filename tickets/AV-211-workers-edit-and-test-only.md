@@ -1,7 +1,7 @@
 ---
 id: AV-211
 title: Workers edit and test only; heavy jobs go to one queue
-status: open
+status: done
 depends: [AV-206]
 ---
 
@@ -21,3 +21,15 @@ depends: [AV-206]
 **May touch:** `~/.claude/skills/batch/SKILL.md`, `~/.claude/skills/ticket/SKILL.md`, `plugin/skills/hub/SKILL.md`, `plugin/skills/ticket/SKILL.md`, `plugin/hub/lock.mjs`, tests.
 
 **Depends:** AV-206. Links: HK-72, AV-213.
+
+## Decisions taken without a ruling
+
+- The queue is `<lock home>/.peep/jobs.queue` (JSON lines), beside the machine lock; `lock.mjs request` only appends, `lock.mjs drain` runs jobs in arrival order through the lock with AV-217's retries, appends one result line to the job's `--report` file and removes the entry. `lock.mjs jobs` lists the queue.
+- The ticket skill in `~/.claude/skills/ticket/SKILL.md` is a pointer, so the paragraph sits under the pointer line.
+- Folded in from the coordinator (live bug, 21 Dec): `lock.mjs run datamapuk ...` took the bare name as a folder and spawned through cmd.exe, so `-m scripts.x` and `./venv/Scripts/python.exe` failed. Now a bare name resolves through hub.json (`PEEP_HUB_JSON`, else `./.peep/hub.json`, by project name or repo folder), then `PEEP_PROJECTS_DIR` (default `C:/Projects`); on Windows commands run through Git Bash when present, else a leading `./` path is made native for cmd.
+
+## Done 2026-12-21
+
+- `plugin/hub/lock.mjs`: `request`, `readJobs`, `drain`, `runJob`/`spawnJob`, `resolveRepo`, `bashPath`, `commandLine`; CLI `request`, `drain`, `jobs`.
+- Briefs, one paragraph each: `~/.claude/skills/batch/SKILL.md`, `~/.claude/skills/ticket/SKILL.md`, `plugin/skills/ticket/SKILL.md`, `plugin/skills/hub/SKILL.md` (worker brief and orchestrator drain); the page's copy prompt says the same.
+- Tests in `lock.test.mjs`: queue order and report lines; the CLI queues and returns; a real request then `drain` runs under the lock and writes "green" into the report; bare-name resolution; bash and `./` handling. `pack.test.mjs` AV-185 test updated to the new brief. `bash scripts/check.sh`: all legs passed.

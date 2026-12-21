@@ -111,12 +111,14 @@ test("go-all all mode loops over every ready ticket and closes out once (AV-184)
   expect(hub).toContain("`auto`: true makes `/peep:hub` with no arguments run `go-all`, and `go-all` runs in all mode");
 });
 
-test("full suites run through the per-repo lock; the hub shares one lock so one heavy job runs at a time (AV-185)", () => {
+test("full suites run through the per-repo lock; hub workers queue heavy jobs and the hub drains them one at a time (AV-185, AV-211)", () => {
   for (const text of [brief, read("./skills/ticket/references/work.md")]) {
     expect(text).toContain("hub/lock.mjs");
     expect(text).toMatch(/only for another run in this repo/);
   }
-  expect(hub).toContain('hub/lock.mjs\\" run \\"<lock home>\\" --owner <repo>/<ticket id> --cwd');
+  expect(hub).toContain('hub/lock.mjs\\" request \\"<repo>\\" --name <job> --owner <repo>/<ticket id>');
+  expect(hub).toContain('hub/lock.mjs" drain');
+  expect(read("./skills/ticket/SKILL.md")).toContain("hub/lock.mjs\" request");
   expect(`${hub}${brief}`).not.toMatch(/checks\.lock.*scratchpad/);
 });
 

@@ -1,7 +1,7 @@
 ---
 id: AV-216
 title: One summary per hub run: landed, failed, needs you
-status: open
+status: done
 depends: [AV-208]
 ---
 
@@ -19,3 +19,15 @@ depends: [AV-208]
 **May touch:** hub close-out code, `plugin/skills/hub/SKILL.md`, hub page generator, tests.
 
 **Depends:** AV-208. Links: AV-212, AV-217.
+
+## Decisions taken without a ruling
+
+- The summary page is Markdown, `<home>/.peep/runs/<YYYY-MM-DD HHMM> summary.md`; the ticket page header links the newest one.
+- The single-send rule is a `summarySent` stamp in `hub-run.json`, so close-out must run `summary` before clearing the run file (the skill orders it so).
+- The supervisor's mid-run `notify: yes` is no longer sent; its findings are acted on and land in the summary, so a run sends exactly one notification. The supervisor code is unchanged.
+- Hub skill now says: send the summary's `notify` text as the one push (Remote Control, else the task app).
+
+## Done 2026-12-21
+
+- `plugin/hub/summary.mjs` (`buildSummary`, `renderSummary`, `closeRun`, `latestSummary`); `node plugin/hub/hub.mjs summary`; page link in `page.mjs`; hub skill sections 2.6 and 3.1.
+- Tests: `summary.test.mjs` (1 landed / 1 failed / 1 owed gives one page and one notification "1 landed, 1 failed, 1 needs you"; a second close sends none; an all-landed run still sends one; private repos keep ids only). `bash scripts/check.sh`: all legs passed (333 tests).

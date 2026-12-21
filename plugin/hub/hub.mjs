@@ -4,11 +4,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
+import { agentBoard, checkLog, commandsOf, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { readHawk } from "./hawk.mjs";
 import { holder, machineLockHome } from "./lock.mjs";
 import { formatPass, pass } from "./supervisor.mjs";
 import { renderPage } from "./page.mjs";
+import { buildSummary, closeRun, counts, latestSummary, reportText } from "./summary.mjs";
 
 const CLOSED = new Set(["done", "frozen", "deferred", "parked", "withdrawn", "superseded", "dropped", "complete", "closed", "archived"]);
 const NOT_READY = new Set(["blocked", "held"]);
@@ -182,7 +183,7 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
       });
     }
     const live = agents.some((a) => a.repo === p.name && a.state === "working") || (io.live ?? repoLive)(p.repo, p.name, join(cfg.home, cfg.vault?.runs ?? "Runs", "agents"), t0);
-    projects.push({ name: p.name, priority: p.priority, status: p.status, repo: p.repo, tickets: p.tickets, fastCheck: p.fastCheck ?? "", minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
+    projects.push({ name: p.name, priority: p.priority, status: p.status, repo: p.repo, tickets: p.tickets, commands: commandsOf(p), minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
   }
   const owed = projects
     .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands, steps: r.steps, partial: r.partial })))
@@ -207,6 +208,7 @@ export function generate(configPath, now = new Date(), io = {}) {
   const cfg = loadConfig(configPath);
   const model = buildModel(cfg, now, undefined, io);
   if (cfg.hawk) model.hawk = (io.hawk ?? readHawk)(cfg.hawk, cfg.hawkSsh, now);
+  model.summary = latestSummary(cfg.home);
   mkdirSync(dirname(cfg.out), { recursive: true });
   writeFileSync(cfg.out, renderPage(model, now));
   writeFileSync(cfg.out.replace(/\.html?$/, "") + ".stamp.js", `window.PEEP_STAMP=${JSON.stringify(now.toISOString())};\n`);
@@ -214,7 +216,27 @@ export function generate(configPath, now = new Date(), io = {}) {
     join(dirname(cfg.out), "owed.json"),
     JSON.stringify(model.owed.map((o) => ({ id: o.id, title: o.title, repo: o.repo, age: o.age, anchor: `${cfg.out.split(/[\\/]/).pop()}#${o.anchor}` })), null, 2) + "\n",
   );
+  const lists = owedLists(model, new Set(cfg.projects.filter((p) => p.private).map((p) => p.name)));
+  writeFileSync(join(dirname(cfg.out), "owed.md"), lists.markdown);
+  writeFileSync(join(dirname(cfg.out), "ticktick.json"), JSON.stringify(lists.tasks, null, 2) + "\n");
   return { cfg, model };
+}
+
+/**
+ * The generated owner lists (AV-212), from tickets with `owed: you` only: the "At the computer" block and the
+ * TickTick tasks (title "Project: issue", details the exact command, then the hub prompt). Private repos: ids only.
+ */
+export function owedLists(model, privateRepos = new Set()) {
+  const markdown = ["## At the computer", "", "Generated from tickets with `owed: you`; close or tick the ticket to drop its line.", ""];
+  const tasks = [];
+  for (const o of model.owed) {
+    const hide = privateRepos.has(o.repo);
+    const runs = hide ? [] : [...o.steps.filter((s) => !s.done && s.run).map((s) => s.run), ...(o.steps.length ? [] : o.commands)];
+    markdown.push(`- ${o.repo} ${o.id}${hide ? "" : `: ${o.title}`} (${o.age}d)`, ...runs.map((c) => `  - \`${c}\``));
+    tasks.push({ title: `${o.repo}: ${hide ? o.id : o.title}`, details: [...runs.slice(0, 1), `/peep:hub go ${o.id}`].join("\n") });
+  }
+  if (!model.owed.length) markdown.push("- none");
+  return { markdown: markdown.join("\n") + "\n", tasks };
 }
 
 /**
@@ -322,7 +344,7 @@ export function formatOwed(groups) {
 export function parseArgs(args, env = process.env) {
   const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all"), slot: args.includes("--slot"), close: args.includes("--close") };
   const rest = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--now");
-  const named = ["page", "plan", "owed", "supervise"].includes(rest[0]);
+  const named = ["page", "plan", "owed", "supervise", "summary"].includes(rest[0]);
   const command = named ? rest[0] : rest[0]?.endsWith(".json") ? "page" : "";
   const config = named ? rest[1] : rest[0];
   return { command, config: config ?? env.PEEP_HUB_JSON ?? ".peep/hub.json", flags };
@@ -337,6 +359,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const cfg = loadConfig(config);
     const groups = owedSteps(buildModel(cfg, now), readEnvNames(cfg.projects));
     console.log(args.includes("--json") ? JSON.stringify(groups, null, 2) : formatOwed(groups));
+    process.exit(0);
+  }
+  if (command === "summary") {
+    const cfg = loadConfig(config);
+    const model = buildModel(cfg, now);
+    const repos = new Map(cfg.projects.map((p) => [p.name, p.repo]));
+    const agentsDir = join(cfg.home, cfg.vault?.runs ?? "Runs", "agents");
+    const hidden = new Set(cfg.projects.filter((p) => p.private).map((p) => p.name));
+    const s = buildSummary(model.agents, (a) => (repos.has(a.repo) ? reportText(repos.get(a.repo), a.ticket, agentsDir, a.repo) : ""), model.owed, hidden);
+    const { file, notify } = closeRun(cfg.home, s, now);
+    console.log(`${file}\n${counts(s)}\nnotify: ${notify ?? "no, this run's summary was already sent"}`);
     process.exit(0);
   }
   if (command === "supervise") {

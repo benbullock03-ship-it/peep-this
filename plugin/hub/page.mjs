@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { ciWorkflow } from "../bin/ci-check.mjs";
+import { COMMANDS, UNDECLARED } from "./extras.mjs";
 import { machineLockHome } from "./lock.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -8,6 +10,7 @@ const asset = (p) => readFileSync(here(p), "utf8").replace(/<\/script/gi, "<\\/s
 const LOCK = here("./lock.mjs").replace(/\\/g, "/");
 const GATE = here("../bin/check-gate.mjs").replace(/\\/g, "/");
 const RELEASE_GATE = here("../bin/release-gate.mjs").replace(/\\/g, "/");
+const CI_CHECK = here("../bin/ci-check.mjs").replace(/\\/g, "/");
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "");
@@ -40,17 +43,23 @@ export function panelModel(m) {
   }));
 }
 
-const fastCheck = (p) => (!p.fastCheck || p.fastCheck === "none" ? "the repo's fast check (hub.json names none: use the one its CLAUDE.md gives)" : `the fast check (\`${p.fastCheck}\`)`);
+const declared = (c) => c && c !== UNDECLARED && c !== "none";
+const fastCheck = (p) => (declared(p.commands?.fastCheck) ? `the fast check (\`${p.commands.fastCheck}\`)` : `the repo's fast check (hub.json: ${p.commands?.fastCheck ?? UNDECLARED}; say so in the report, never guess one)`);
+const releaseCmd = (p) => (p && declared(p.commands?.release) ? `\`${p.commands.release}\`` : "the declared release command");
+
+/** The repo's four commands from hub.json, an undeclared one flagged. */
+export const commandLine = (c) => `<span class="sl cmds">${Object.entries(COMMANDS).map(([k, label]) => (c[k] === UNDECLARED ? `<span class="bad"><b>${label}</b> undeclared</span>` : `<span><b>${label}</b> <code>${esc(c[k])}</code></span>`)).join("")}</span>`;
 
 function rules(m, p) {
   return [
     "Follow /peep:ticket <id> for each ticket. Take the recommended answer on every open decision, and record each one in the ticket under `## Decisions taken without a ruling`.",
     "Check the branch and `git status` first, and again before each commit in case a concurrent session moved it. One commit per ticket, staging only its hunks; never stage another session's work.",
     `Push to main once ${p ? fastCheck(p) : "each repo's fast check"} is green: commit, run node "${GATE}" -- <that check> (it stamps HEAD for the push guard), then push, and log a one-command revert.`,
-    `Release or deploy on your own once the fast check and the release dry run are green: run node "${RELEASE_GATE}" -- <the release dry run> (the push guard lets the release or deploy through on that stamp), then run the post-release smoke check and log a one-command rollback. Publisher revisions, repos whose setup says release: owner, and anything whose gate fails wait for the owner.`,
+    `Release or deploy on your own once the fast check and the release dry run are green: run node "${RELEASE_GATE}" -- <the release dry run> (the push guard lets the release or deploy through on that stamp), then ${releaseCmd(p)}, then ${p && declared(p.commands?.smoke) ? `the smoke check \`${p.commands.smoke}\`` : "the declared smoke check"}, and log a one-command rollback. A release or smoke that hub.json leaves undeclared or none is not run. Publisher revisions, repos whose setup says release: owner, and anything whose gate fails wait for the owner.`,
+    ...(p && ciWorkflow(p.commands?.fullCheck) ? [`The full check is CI's workflow "${ciWorkflow(p.commands.fullCheck)}": run no suite locally. After pushing the green fast check, run node "${CI_CHECK}" "${ciWorkflow(p.commands.fullCheck)}" in the repo and close on its verdict (green passes; red fails; pending means wait and rerun; unknown is never green).`] : []),
     "Use Opus subagents for front-end, design or architectural work, and Sonnet for smaller, well-specified work.",
     "Do everything an agent can. Before leaving a step to the owner, try it: look for an existing token or login (gh auth status, wrangler whoami, .env files). Leave only what truly needs the owner (UAC, a device, a secret, a paid plan, a ruling) in the ticket as `owed: you`, with the exact `!` command.",
-    `Run builds, checks and browsers one at a time through the machine-wide heavy-job lock: node "${LOCK}" run "${machineLockHome().replace(/\\/g, "/")}" --owner "${p ? p.name : "<project>"}/<ticket id>" --cwd "${p ? String(p.repo).replace(/\\/g, "/") : "<repo>"}" -- <command>`,
+    `Workers edit and run only the fast check. Queue any build, full suite, re-ingest or record build for the orchestrator: node "${LOCK}" request "${p ? String(p.repo).replace(/\\/g, "/") : "<repo>"}" --name <job> --owner "${p ? p.name : "<project>"}/<ticket id>" --report .peep/reports/<ticket id>.md -- <command>; the orchestrator runs node "${LOCK}" drain, one job at a time under the machine-wide lock in ${machineLockHome().replace(/\\/g, "/")}.`,
     "End with a report under 15 lines: each ticket with its status, commit hash and decisive check line, screenshot paths for UI work, and the steps left for the owner.",
   ];
 }
@@ -114,7 +123,7 @@ export function renderPage(m, now) {
   const data = JSON.stringify({ stamp: now.toISOString(), z: gzipSync(JSON.stringify({ tickets, prompts }), { level: 9 }).toString("base64") });
   const nav = [`<a class="pj" href="#all" data-p="all"><span class="pn">All projects</span>${line(total)}</a>`,
     ...panels.map((x) => `<a class="pj" href="#${esc(x.slug)}" data-p="${esc(x.slug)}"><span class="pn">${esc(x.name)}</span>${line(x)}</a>`)].join("");
-  const sections = panels.map((x, i) => `<section class="tk" data-p="${esc(x.slug)}"><div class="mh"><h2>${esc(x.name)}</h2>${line(x)}<button class="ghost" data-prompt="${esc(x.slug)}">Copy prompt</button></div>${x.rows.map((r) => `<a class="r${r.who === "you" ? " you" : ""}" href="#${esc(x.slug)}/${esc(r.id)}"><span class="id">${esc(r.id)}</span><span class="ti">${esc(r.title)}</span><span class="st">${esc(r.status)}</span><span class="who">${r.who}</span></a>`).join("")}</section>`).join("");
+  const sections = panels.map((x, i) => `<section class="tk" data-p="${esc(x.slug)}"><div class="mh"><h2>${esc(x.name)}</h2>${line(x)}<button class="ghost" data-prompt="${esc(x.slug)}">Copy prompt</button>${m.projects[i].commands ? commandLine(m.projects[i].commands) : ""}</div>${x.rows.map((r) => `<a class="r${r.who === "you" ? " you" : ""}" href="#${esc(x.slug)}/${esc(r.id)}"><span class="id">${esc(r.id)}</span><span class="ti">${esc(r.title)}</span><span class="st">${esc(r.status)}</span><span class="who">${r.who}</span></a>`).join("")}</section>`).join("");
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -126,7 +135,7 @@ export function renderPage(m, now) {
 ${asset("./hub.css")}
 </style></head>
 <body>
-<header class="top"><h1>Tickets</h1><span class="meta">${total.open} open &middot; ${total.inProgress} in progress &middot; ${total.owed} owed to you &middot; ${m.lock ? `heavy job: ${esc(m.lock.owner)}${m.lock.minutes != null ? `, ${m.lock.minutes} min` : ""} &middot; ` : ""}${esc(stamp(now))}</span><button class="primary" data-prompt="all">Copy prompt for all</button><button class="ghost" id="theme" aria-label="Switch light or dark">Theme</button></header>
+<header class="top"><h1>Tickets</h1><span class="meta">${total.open} open &middot; ${total.inProgress} in progress &middot; ${total.owed} owed to you &middot; ${m.lock ? `heavy job: ${esc(m.lock.owner)}${m.lock.minutes != null ? `, ${m.lock.minutes} min` : ""} &middot; ` : ""}${esc(stamp(now))}${m.summary ? ` &middot; <a href="${esc(pathToFileURL(m.summary).href)}">last run summary</a>` : ""}</span><button class="primary" data-prompt="all">Copy prompt for all</button><button class="ghost" id="theme" aria-label="Switch light or dark">Theme</button></header>
 <div class="cols${m.hawk ? " with-hawk" : ""}">
 <nav class="side" aria-label="Projects">${nav}</nav>
 ${m.hawk ? hawkPanel(m.hawk) : ""}

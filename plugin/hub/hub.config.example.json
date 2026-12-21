@@ -7,7 +7,7 @@
   "overnight": { "enabled": true, "until": "22:30" },
   "ticktick": { "title": "<Project>: <issue>", "details": "only the /peep:hub prompt to run" },
   "projects": [
-    { "name": "App", "repo": "C:/Projects/app", "tickets": "tickets", "priority": 1, "status": "building", "indexCmd": "npm run tickets", "fastCheck": "npm run build", "fullCheck": "npm run build && npm test" },
-    { "name": "Private thing", "repo": "C:/Projects/private", "priority": 2, "status": "live", "private": true, "indexCmd": "hand", "fastCheck": "none", "fullCheck": "none" }
+    { "name": "App", "repo": "C:/Projects/app", "tickets": "tickets", "priority": 1, "status": "building", "indexCmd": "npm run tickets", "fastCheck": "npm run build", "fullCheck": "ci:Check full", "release": "bash scripts/release.sh", "smoke": "curl -fsS https://app.example/health", "worktree": { "link": ["node_modules", "data"], "copy": [".env"] } },
+    { "name": "Private thing", "repo": "C:/Projects/private", "priority": 2, "status": "live", "private": true, "indexCmd": "hand", "fastCheck": "none", "fullCheck": "none", "release": "none", "smoke": "none" }
   ]
 }

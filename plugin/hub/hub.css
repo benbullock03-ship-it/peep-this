@@ -29,6 +29,8 @@ button{min-height:44px;padding:0 1rem;border-radius:6px;font:500 .85rem var(--sa
 .main{overflow:auto;min-width:0;padding:0 1.5rem 3rem}
 .mh{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem 1rem;padding:1.25rem 0 .5rem;border-bottom:1px solid var(--rule-strong)}
 .mh .sl{margin-right:auto}
+.mh .cmds{flex-basis:100%;margin:0}
+.cmds code{font:400 .75rem var(--mono)}
 #allh{padding-bottom:0;border:0}
 h2{margin:0;font:600 1.35rem/1.25 var(--serif);color:var(--ink)}
 .r{display:grid;grid-template-columns:5.5rem minmax(0,1fr) 7.5rem 3.5rem;gap:1rem;align-items:center;min-height:44px;padding:.3rem .5rem;border-bottom:1px solid var(--rule);text-decoration:none}
