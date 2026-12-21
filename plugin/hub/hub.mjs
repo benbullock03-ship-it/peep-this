@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentBoard, checkLog, commandsOf, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { readHawk } from "./hawk.mjs";
-import { holder, machineLockHome } from "./lock.mjs";
+import { holder, machineLockHome, pidAlive } from "./lock.mjs";
 import { speedOf } from "./speed.mjs";
 import { formatPass, pass } from "./supervisor.mjs";
 import { renderPage } from "./page.mjs";
@@ -124,6 +124,14 @@ export function readRun(home) {
   }
 }
 
+/** A run-file entry still holds its repo: not done, and its pid alive or started under 2 x `minutes` ago; one with neither pid nor start is kept. */
+export function holds(a, now, minutes = 90, alive = pidAlive) {
+  if (a.state === "done") return false;
+  const started = Date.parse(a.started ?? "");
+  if (!a.pid && Number.isNaN(started)) return true;
+  return Boolean(a.pid && alive(a.pid)) || now - started < 2 * minutes * 60000;
+}
+
 export function loadConfig(path) {
   const file = resolve(path);
   const cfg = JSON.parse(readFileSync(file, "utf8"));
@@ -142,6 +150,7 @@ export function loadConfig(path) {
 
 export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io = {}) {
   const t0 = now.getTime();
+  const holding = agents.filter((a) => holds(a, t0, cfg.caps?.minutes, io.alive));
   const projects = [];
   const gates = [];
   const doneWeek = [];
@@ -155,12 +164,14 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
     const running = new Map(agents.filter((a) => a.repo === p.name).map((a) => [a.ticket, a]));
     const rows = open.map((t) => {
       const waitsOn = t.depends.filter((d) => openIds.has(d));
+      // A blocked ticket wakes once every dependency is done or closed (owner, 21 Dec); one blocked on nothing named stays blocked.
+      const woken = t.status === "blocked" && t.depends.length > 0 && !waitsOn.length;
       const owed = t.owedYou;
       return {
         id: t.id, title: t.title, status: t.status, owed, partial: t.partial, anchor: `t-${t.id}`, age: t.age, depends: t.depends, triage: t.triage,
         inProgress: IN_PROGRESS.has(t.status),
-        ready: !NOT_READY.has(t.status) && !waitsOn.length,
-        waitsOn: NOT_READY.has(t.status) && !waitsOn.length ? [t.status] : waitsOn,
+        ready: (woken || !NOT_READY.has(t.status)) && !waitsOn.length,
+        waitsOn: NOT_READY.has(t.status) && !waitsOn.length && !woken ? [t.status] : waitsOn,
         agent: running.get(t.id)?.state ?? "",
         commands: minimal ? [] : t.commands,
         steps: minimal ? t.steps.map((s) => ({ ...s, what: "", open: "", run: "", check: "" })) : t.steps,
@@ -183,13 +194,13 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
         gh: !io.gh || /^hawk$/i.test(p.name) ? null : io.gh(p.repo),
       });
     }
-    const live = agents.some((a) => a.repo === p.name && a.state === "working") || (io.live ?? repoLive)(p.repo, p.name, join(cfg.home, cfg.vault?.runs ?? "Runs", "agents"), t0);
+    const live = holding.some((a) => a.repo === p.name && a.state === "working") || (io.live ?? repoLive)(p.repo, p.name, join(cfg.home, cfg.vault?.runs ?? "Runs", "agents"), t0);
     projects.push({ name: p.name, priority: p.priority, status: p.status, repo: p.repo, tickets: p.tickets, commands: commandsOf(p), speed: speedOf(p.repo, { now: t0, agentsFile: join(cfg.home, cfg.vault?.runs ?? "Runs", "agents", `${p.name}.md`) }), minimal, live, color: ["yellow", "pink", "lavender", "blue", "green"][i % 5], rows });
   }
   const owed = projects
     .flatMap((p) => p.rows.filter((r) => r.owed).map((r) => ({ id: r.id, title: r.title, repo: p.name, status: r.status, age: r.age, anchor: r.anchor, commands: r.commands, steps: r.steps, partial: r.partial })))
     .sort((a, b) => b.age - a.age);
-  const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
+  const busy = new Set(holding.map((a) => a.repo));
   const privateRepos = new Set(cfg.projects.filter((p) => p.private).map((p) => p.name));
   const board = agentBoard(agents, readReports(join(cfg.home, cfg.vault?.runs ?? "Runs", "agents")), cfg.maxConcurrent, privateRepos);
   const lock = (io.lock ?? (() => holder(machineLockHome(), t0)))();

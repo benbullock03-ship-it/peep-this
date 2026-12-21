@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { credentialsIn, formatPlan, generate, parseArgs, picks, plan, readEnvNames, ticketText } from "./hub.mjs";
+import { credentialsIn, formatPlan, generate, holds, parseArgs, picks, plan, readEnvNames, ticketText } from "./hub.mjs";
 import { allPrompt, depOrder, panelModel, projectPrompt } from "./page.mjs";
 
 const pageData =(html) => JSON.parse(gunzipSync(Buffer.from(JSON.parse(html.match(/<script id="hub-data" type="application\/json">(.*?)<\/script>/)[1]).z, "base64")));
@@ -170,6 +170,26 @@ describe("ticket hub generator", () => {
     const cfg = JSON.parse(readFileSync(join(root, "hub.json"), "utf8"));
     writeFileSync(join(root, "hub.json"), JSON.stringify({ ...cfg, maxConcurrent: 2 }));
     expect(generate(join(root, "hub.json"), NOW).model.maxConcurrent).toBe(2);
+  });
+
+  it("a dead, old run-file entry no longer holds its repo; a live pid or a recent start does (AV-221)", () => {
+    const old = new Date(NOW.getTime() - 4 * 3600000).toISOString();
+    const stale = [{ repo: "Alpha", ticket: "A-5", state: "working", pid: 99999, started: old }];
+    const root = fixture(stale);
+    const dead = generate(join(root, "hub.json"), NOW, { alive: () => false }).model;
+    expect([dead.busy, dead.projects[0].live, plan(dead).repos.map((r) => r.repo)]).toEqual([[], false, ["Alpha"]]);
+    expect(generate(join(root, "hub.json"), NOW, { alive: () => true }).model.busy).toEqual(["Alpha"]);
+    expect(holds({ state: "working", started: new Date(NOW.getTime() - 60 * 60000).toISOString() }, NOW.getTime(), 90, () => false)).toBe(true);
+    expect(holds({ state: "working", started: old }, NOW.getTime(), 90, () => false)).toBe(false);
+  });
+
+  it("a blocked ticket whose dependencies are all done is ready; one blocked on nothing named is not (AV-221)", () => {
+    const root = fixture();
+    ticket(join(root, "alpha"), "A-6-six.md", { id: "A-6", title: "Woken", status: "blocked", depends: "[A-4]" });
+    ticket(join(root, "alpha"), "A-7-seven.md", { id: "A-7", title: "Still blocked", status: "blocked", depends: "[]" });
+    const rows = generate(join(root, "hub.json"), NOW).model.projects[0].rows;
+    const row = (id) => rows.find((r) => r.id === id);
+    expect([row("A-6").ready, row("A-6").waitsOn, row("A-7").ready, row("A-7").waitsOn]).toEqual([true, [], false, ["blocked"]]);
   });
 
   it("parses the page command and falls back to PEEP_HUB_JSON, then .peep/hub.json", () => {
