@@ -69,7 +69,7 @@ These are documented here, not applied: the user-level `~/.claude/settings.json`
 
 ## Caps for unattended runs (AV-174)
 
-Caps are for unattended or headless runs only (`claude -p`, a scheduled task, a hub run nobody is watching): `--max-turns <n>` and a goal timeout, so a stuck run ends and reports. Attended sessions get no cap. Never put them in a brief or in a skill; they belong in the launching script.
+Caps are for unattended or headless runs only (`claude -p`, a scheduled task, a hub run nobody is watching): `--max-turns <n>` and a goal timeout, so a stuck run ends and reports. Attended sessions get no cap. Never put them in a brief; they belong in the launching command: a scheduled task's script, or the hub's go-all spawn line, which wraps `claude -p --max-turns <caps.maxTurns>` in `timeout <caps.minutes>m` (AV-225).
 
 ## Push guard
 

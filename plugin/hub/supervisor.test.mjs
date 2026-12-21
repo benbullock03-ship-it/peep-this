@@ -30,6 +30,12 @@ describe("hub supervisor pass (AV-208)", () => {
     expect(supervise([{ repo: "X", ticket: "9", state: "working" }], () => null, NOW, { since: NOW - 26 * MIN }).silent).toEqual(["X/9"]);
   });
 
+  it("a worker with no report is silent only once its pid has exited, never while it is alive (AV-225)", () => {
+    const a = { repo: "D", ticket: "4", state: "working", pid: 4242, started: new Date(NOW - 30 * MIN).toISOString() };
+    expect(supervise([a], () => null, NOW, { alive: () => true }).silent).toEqual([]);
+    expect(supervise([a], () => null, NOW, { alive: () => false }).silent).toEqual(["D/4"]);
+  });
+
   it("sends one notification per run: the first pass with a finding, or close-out, never twice", () => {
     const none = { stuck: [], red: [], silent: [] };
     const some = { ...none, stuck: ["A/1"] };

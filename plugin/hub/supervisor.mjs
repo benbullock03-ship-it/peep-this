@@ -3,6 +3,7 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseReport } from "./extras.mjs";
+import { pidAlive } from "./lock.mjs";
 
 export const EVERY_MINUTES = 25;
 const RED = /^(red|fail(ed)?|blocked)$/i;
@@ -15,9 +16,9 @@ export function workerReport(repo, ticket) {
 
 /**
  * `{ stuck, red, silent }` as `<repo>/<ticket>` labels. Red: state red or a red report. Stuck: working, report unchanged
- * for `minutes`. Silent: working, no report at all, started (or the run file written) `minutes` ago.
+ * for `minutes`. Silent: working, no report at all, started (or the run file written) `minutes` ago, and its pid not alive.
  */
-export function supervise(agents, report, now, { since = now, minutes = EVERY_MINUTES } = {}) {
+export function supervise(agents, report, now, { since = now, minutes = EVERY_MINUTES, alive = pidAlive } = {}) {
   const out = { stuck: [], red: [], silent: [] };
   const limit = minutes * 60000;
   for (const a of agents) {
@@ -25,7 +26,8 @@ export function supervise(agents, report, now, { since = now, minutes = EVERY_MI
     const label = `${a.repo}/${a.ticket}`;
     if (a.state === "red" || (a.state === "working" && r && RED.test(r.status ?? ""))) out.red.push(label);
     else if (a.state !== "working") continue;
-    else if (!r) { if (now - (Date.parse(a.started ?? "") || since) >= limit) out.silent.push(label); }
+    // Workers report only at the end, so a live pid with no report is working, not silent; it is resumed only once it has exited.
+    else if (!r) { if (!(a.pid && alive(a.pid)) && now - (Date.parse(a.started ?? "") || since) >= limit) out.silent.push(label); }
     else if (now - r.mtime >= limit) out.stuck.push(label);
   }
   return out;
