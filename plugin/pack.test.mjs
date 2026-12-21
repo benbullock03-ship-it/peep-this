@@ -116,7 +116,7 @@ test("full suites run through the per-repo lock; the hub shares one lock so one 
     expect(text).toContain("hub/lock.mjs");
     expect(text).toMatch(/only for another run in this repo/);
   }
-  expect(hub).toContain('hub/lock.mjs\\" run \\"<home>\\" --owner <repo>/<ticket id> --cwd');
+  expect(hub).toContain('hub/lock.mjs\\" run \\"<lock home>\\" --owner <repo>/<ticket id> --cwd');
   expect(`${hub}${brief}`).not.toMatch(/checks\.lock.*scratchpad/);
 });
 

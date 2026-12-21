@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Stop hook: runs the repo's scripts/check.sh and exits 2 on failure so the session carries on (AV-165). Fails open.
+// Stop hook: runs the repo's scripts/check.sh through the heavy-job lock and exits 2 on failure so the session carries on (AV-165, AV-206). Fails open.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { machineLockHome } from "../hub/lock.mjs";
 
 export const MAX_TRIES = 3;
 
@@ -23,9 +24,52 @@ export function treeHash(root) {
   } catch { return null; }
 }
 
+/** One flat `key: value` from `.peep/setup.md`, or undefined. */
+export function setupKey(root, key) {
+  try {
+    const m = fs.readFileSync(path.join(root, ".peep", "setup.md"), "utf8").match(new RegExp(`^${key.replace(/\./g, "\\.")}:[ \\t]*(.+)$`, "m"));
+    return m?.[1].trim().replace(/^["']|["']$/g, "");
+  } catch { return undefined; }
+}
+
+/** Generated files the gate's clean-tree test skips: setup key `gate.ignore`, comma-separated paths. */
+export const gateIgnore = (root) => (setupKey(root, "gate.ignore") ?? "").replace(/^\[|\]$/g, "").split(",").map((s) => s.trim()).filter(Boolean);
+
+/** No tracked change outside .peep/ and the gate's ignore list. */
+export function trackedClean(root, ignore = gateIgnore(root)) {
+  try {
+    const excl = [".peep", ...ignore].map((p) => `:(exclude)${p}`);
+    return !execFileSync("git", ["-C", root, "status", "--porcelain", "--untracked-files=no", "--", ".", ...excl], { encoding: "utf8", timeout: 5000 }).trim();
+  } catch { return false; }
+}
+
+export const gateFile = (root) => path.join(root, ".peep", "check-gate.json");
+
+/** bin/check-gate.mjs stamped a green check for this HEAD and the tracked tree is still clean (AV-205). */
+export function gatedAt(dir) {
+  const root = dir && repoRoot(dir);
+  if (!root) return false;
+  try {
+    const stamp = JSON.parse(fs.readFileSync(gateFile(root), "utf8"));
+    const head = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8", timeout: 5000 }).trim();
+    return stamp.ok === true && stamp.head === head && trackedClean(root);
+  } catch { return false; }
+}
+
+const LOCK = fileURLToPath(new URL("../hub/lock.mjs", import.meta.url));
+
+/** The check runs through the machine-wide heavy-job lock (AV-206): stop checks in several repos queue, never run together. */
+export function lockedArgs(root, file, env = process.env) {
+  const bash = env.CLAUDE_CODE_GIT_BASH_PATH || "bash";
+  const home = machineLockHome(env);
+  const floor = setupKey(root, "lock.floor");
+  return [LOCK, "run", home, "--owner", `${path.basename(root)}/stop-check`, "--cwd", root, ...(floor ? ["--floor", floor] : []), "--", bash, path.relative(root, file).replace(/\\/g, "/")];
+}
+
 function defaultRun(file, cwd, timeout = 170000) {
-  const bash = process.env.CLAUDE_CODE_GIT_BASH_PATH || "bash";
-  const r = spawnSync(bash, [file], { cwd, encoding: "utf8", timeout });
+  const bash = process.env.CLAUDE_CODE_GIT_BASH_PATH;
+  if (bash && path.isAbsolute(bash) && !fs.existsSync(bash)) return { ok: true, unknown: true, output: "" };
+  const r = spawnSync(process.execPath, lockedArgs(cwd, file), { cwd, encoding: "utf8", timeout });
   // A check that could not start or outlasts the hook is unknown, not failed: fail open.
   if (r.error || r.signal || r.status === null) return { ok: true, unknown: true, output: "" };
   return { ok: r.status === 0, output: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-30).join("\n") };
@@ -44,22 +88,35 @@ function writeState(root, s) {
 
 const giveUp = `scripts/check.sh still fails after ${MAX_TRIES} tries, so Peep lets this session stop. Report it as red.`;
 
-/** `{ code, message?, systemMessage? }`; `run` and `hash` are injectable. */
-export function check(event, { run = defaultRun, hash = treeHash, timeout } = {}) {
+/** Setup key `stopCheck`: `off`, or the seconds the hook may wait (queue included), capped under the hook's 180 s. */
+function stopCheckSetting(root) {
+  const v = setupKey(root, "stopCheck");
+  if (v === "off") return { off: true };
+  const s = Number(v);
+  return Number.isFinite(s) && s > 0 ? { timeout: Math.min(s, 170) * 1000 } : {};
+}
+
+const deferred = (secs) => `scripts/check.sh gave no result within ${secs} s (slow, queued behind another heavy job, or bash missing), so nothing was stamped. Run check-gate before pushing to main.`;
+
+/** `{ code, message?, systemMessage? }`; `run`, `hash` and `gated` are injectable. */
+export function check(event, { run = defaultRun, hash = treeHash, gated = gatedAt, timeout } = {}) {
   const root = repoRoot(event.cwd || process.cwd());
   const script = root && path.join(root, "scripts", "check.sh");
   if (!script || !fs.existsSync(script)) return { code: 0 };
+  const setting = stopCheckSetting(root);
+  if (setting.off || gated(root)) return { code: 0 };
   const sid = String(event.session_id ?? "x");
   const state = readState(root);
   const h = hash(root);
   if (h && state.green === h) return { code: 0 };
   const tries = state.tries?.[sid] ?? 0;
   if (event.stop_hook_active && tries >= MAX_TRIES) return { code: 0, systemMessage: giveUp };
-  const r = run(script, root, timeout);
+  const limit = timeout ?? setting.timeout;
+  const r = run(script, root, limit);
   if (r.ok) {
     const { [sid]: _, ...others } = state.tries ?? {};
     writeState(root, { green: r.unknown ? state.green : h, tries: others });
-    return { code: 0 };
+    return r.unknown ? { code: 0, systemMessage: deferred(Math.round((limit ?? 170000) / 1000)) } : { code: 0 };
   }
   if (tries >= MAX_TRIES) return { code: 0, systemMessage: giveUp };
   writeState(root, { ...state, tries: { ...state.tries, [sid]: tries + 1 } });

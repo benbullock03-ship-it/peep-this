@@ -6,6 +6,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { readHawk } from "./hawk.mjs";
+import { holder, machineLockHome } from "./lock.mjs";
+import { formatPass, pass } from "./supervisor.mjs";
 import { renderPage } from "./page.mjs";
 
 const CLOSED = new Set(["done", "frozen", "deferred", "parked", "withdrawn", "superseded", "dropped", "complete", "closed", "archived"]);
@@ -188,7 +190,8 @@ export function buildModel(cfg, now = new Date(), agents = readRun(cfg.home), io
   const busy = new Set(agents.filter((a) => a.state !== "done").map((a) => a.repo));
   const privateRepos = new Set(cfg.projects.filter((p) => p.private).map((p) => p.name));
   const board = agentBoard(agents, readReports(join(cfg.home, cfg.vault?.runs ?? "Runs", "agents")), cfg.maxConcurrent, privateRepos);
-  return { generated: now, home: cfg.home, staleDays: cfg.staleDays, maxConcurrent: cfg.maxConcurrent, slots: cfg.slots, projects, owed, agents, board, gates, progress, doneWeek, busy: [...busy], picks: picks(projects, cfg.slots, busy) };
+  const lock = (io.lock ?? (() => holder(machineLockHome(), t0)))();
+  return { generated: now, home: cfg.home, staleDays: cfg.staleDays, maxConcurrent: cfg.maxConcurrent, slots: cfg.slots, projects, owed, agents, board, gates, progress, doneWeek, busy: [...busy], picks: picks(projects, cfg.slots, busy), lock };
 }
 
 export function picks(projects, slots, busy = new Set()) {
@@ -317,9 +320,9 @@ export function formatOwed(groups) {
 
 /** `page [config]`, or the older bare `<config.json>`; config falls back to `PEEP_HUB_JSON`, then `.peep/hub.json`. */
 export function parseArgs(args, env = process.env) {
-  const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all"), slot: args.includes("--slot") };
+  const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all"), slot: args.includes("--slot"), close: args.includes("--close") };
   const rest = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--now");
-  const named = ["page", "plan", "owed"].includes(rest[0]);
+  const named = ["page", "plan", "owed", "supervise"].includes(rest[0]);
   const command = named ? rest[0] : rest[0]?.endsWith(".json") ? "page" : "";
   const config = named ? rest[1] : rest[0];
   return { command, config: config ?? env.PEEP_HUB_JSON ?? ".peep/hub.json", flags };
@@ -334,6 +337,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const cfg = loadConfig(config);
     const groups = owedSteps(buildModel(cfg, now), readEnvNames(cfg.projects));
     console.log(args.includes("--json") ? JSON.stringify(groups, null, 2) : formatOwed(groups));
+    process.exit(0);
+  }
+  if (command === "supervise") {
+    console.log(formatPass(pass(loadConfig(config), now, { closing: flags.close })));
     process.exit(0);
   }
   if (command === "plan") {

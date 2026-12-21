@@ -1,7 +1,7 @@
 ---
 id: AV-206
 title: End-of-turn hook takes the heavy-job lock; the lock is memory-aware and shows its holder
-status: open
+status: done
 depends: [AV-199]
 ---
 
@@ -23,3 +23,18 @@ depends: [AV-199]
 **May touch:** `plugin/hooks/stop-check.mjs`, `plugin/hub/lock.mjs`, the hub page generator, `plugin/README.md`, tests.
 
 **Depends:** AV-199. Links: AV-205, AV-211.
+
+## Progress
+
+- 21 Dec: `stop-check` runs `scripts/check.sh` via `node hub/lock.mjs run <lock home> --owner <repo>/stop-check --cwd <repo>` (`lockedArgs`), so stop checks queue on one machine-wide lock. Setup `stopCheck: off` skips it, `stopCheck: <s>` sets the wait; a green check-gate stamp skips it; a run with no result now returns a systemMessage pointing at check-gate. `lock.mjs`: `{owner, pid, since}` holder record, `holder()`, memory floor (`floor` GB, default 3, `--floor`, setup `lock.floor`) that waits and says why, stale limit (120 min, `--stale`). The hub page header shows `heavy job: <owner>, <n> min`; the hub brief and page brief lock the machine lock home, not the vault home. README and `references/formats.md` document the keys.
+
+## Decisions taken without a ruling
+
+- One lock home for hooks, check-gate and hub briefs: `PEEP_LOCK_HOME`, else the user's home folder. The hub brief moved from `<home>` (the vault) to it so the queue is truly machine-wide.
+- Stale limit 120 minutes: longer than any full suite seen; past it the lock is cleared even with a live pid, and the hung child is not killed.
+- The floor is read from the repo's setup (`lock.floor`) by stop-check and check-gate; `lock.mjs` itself takes `--floor`, so it has no setup dependency.
+- `stopCheck: off` skips silently, because the repo chose it; only an unfinished run speaks.
+
+## Checks
+
+- `scripts/check.sh`: all legs passed (plugin tests 308 pass, 21 files), 21 Dec. `lock.test.mjs`: two CLI jobs started together run start/end/start/end, memory floor wait and message (injected freemem), holder record and age, stale timeout. `stop-check.test.mjs`: real run goes through the lock home, `lockedArgs`, `stopCheck` off/seconds, gated skip, no-result message. `hub.test.mjs`: heavy-job line shown and absent.

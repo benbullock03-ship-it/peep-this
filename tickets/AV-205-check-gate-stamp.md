@@ -1,7 +1,7 @@
 ---
 id: AV-205
 title: Explicit check-gate stamp, written by the repo's check through a wrapper
-status: open
+status: done
 depends: [AV-204]
 ---
 
@@ -19,3 +19,18 @@ depends: [AV-204]
 **May touch:** `plugin/bin/check-gate.mjs`, `plugin/hooks/push-guard.mjs`, `plugin/hooks/stop-check.mjs` (shared stamp helpers), `plugin/skills/hub/SKILL.md`, `plugin/skills/ticket/SKILL.md`, `plugin/README.md`, tests.
 
 **Depends:** AV-204. Links: AV-207 (guard asks), datamapuk S-339 (the fast check it wraps).
+
+## Progress
+
+- 21 Dec: `bin/check-gate.mjs` runs `scripts/check.sh` (or `-- <cmd>`) through `hub/lock.mjs` in the machine lock home and stamps `.peep/check-gate.json {head, ok, at}`; a red run stamps `ok: false`. `stop-check.mjs` gained the shared helpers `setupKey`, `gateIgnore`, `trackedClean`, `gatedAt`; `push-guard` passes a push of HEAD to main on `gatedAt || greenAt` and its ask names check-gate. Hub skill brief, page brief (`page.mjs`), ticket skill rule and README say commit, check-gate, push.
+
+## Decisions taken without a ruling
+
+- The stamp lives in `.peep/check-gate.json`, separate from stop-check's state, so either green route passes.
+- The ignore list is the setup key `gate.ignore` (comma-separated paths), empty by default; `.peep/` is always excluded.
+- The machine-wide lock home is `PEEP_LOCK_HOME`, else the user's home folder (`~/.peep/checks.lock`), exported as `machineLockHome` from `hub/lock.mjs`.
+- No `batch` skill exists in this plugin; the batch brief is the owner's own skill, so it is not edited here.
+
+## Checks
+
+- `scripts/check.sh`: all legs passed (plugin tests 301 pass, 21 files), 21 Dec. `check-gate.test.mjs` covers green (session repo and `cd` from another repo), red, stale (new commit, tracked change) and the ignore list; `push-guard.test.mjs` covers `gatedAt` and the ask text.

@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { machineLockHome } from "./lock.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const asset = (p) => readFileSync(here(p), "utf8").replace(/<\/script/gi, "<\\/script");
 const LOCK = here("./lock.mjs").replace(/\\/g, "/");
+const GATE = here("../bin/check-gate.mjs").replace(/\\/g, "/");
+const RELEASE_GATE = here("../bin/release-gate.mjs").replace(/\\/g, "/");
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "");
@@ -43,11 +46,11 @@ function rules(m, p) {
   return [
     "Follow /peep:ticket <id> for each ticket. Take the recommended answer on every open decision, and record each one in the ticket under `## Decisions taken without a ruling`.",
     "Check the branch and `git status` first, and again before each commit in case a concurrent session moved it. One commit per ticket, staging only its hunks; never stage another session's work.",
-    `Push to main once ${p ? fastCheck(p) : "each repo's fast check"} is green, and log a one-command revert.`,
-    "Release or deploy only once the fast check and the release dry run are green, then run the post-release smoke check and log a one-command rollback. Publisher revisions, and anything whose gate fails, wait for the owner.",
+    `Push to main once ${p ? fastCheck(p) : "each repo's fast check"} is green: commit, run node "${GATE}" -- <that check> (it stamps HEAD for the push guard), then push, and log a one-command revert.`,
+    `Release or deploy on your own once the fast check and the release dry run are green: run node "${RELEASE_GATE}" -- <the release dry run> (the push guard lets the release or deploy through on that stamp), then run the post-release smoke check and log a one-command rollback. Publisher revisions, repos whose setup says release: owner, and anything whose gate fails wait for the owner.`,
     "Use Opus subagents for front-end, design or architectural work, and Sonnet for smaller, well-specified work.",
     "Do everything an agent can. Before leaving a step to the owner, try it: look for an existing token or login (gh auth status, wrangler whoami, .env files). Leave only what truly needs the owner (UAC, a device, a secret, a paid plan, a ruling) in the ticket as `owed: you`, with the exact `!` command.",
-    `Run builds, checks and browsers one at a time through the hub lock: node "${LOCK}" run "${String(m.home ?? ".").replace(/\\/g, "/")}" --owner "${p ? p.name : "<project>"}/<ticket id>" --cwd "${p ? String(p.repo).replace(/\\/g, "/") : "<repo>"}" -- <command>`,
+    `Run builds, checks and browsers one at a time through the machine-wide heavy-job lock: node "${LOCK}" run "${machineLockHome().replace(/\\/g, "/")}" --owner "${p ? p.name : "<project>"}/<ticket id>" --cwd "${p ? String(p.repo).replace(/\\/g, "/") : "<repo>"}" -- <command>`,
     "End with a report under 15 lines: each ticket with its status, commit hash and decisive check line, screenshot paths for UI work, and the steps left for the owner.",
   ];
 }
@@ -123,7 +126,7 @@ export function renderPage(m, now) {
 ${asset("./hub.css")}
 </style></head>
 <body>
-<header class="top"><h1>Tickets</h1><span class="meta">${total.open} open &middot; ${total.inProgress} in progress &middot; ${total.owed} owed to you &middot; ${esc(stamp(now))}</span><button class="primary" data-prompt="all">Copy prompt for all</button><button class="ghost" id="theme" aria-label="Switch light or dark">Theme</button></header>
+<header class="top"><h1>Tickets</h1><span class="meta">${total.open} open &middot; ${total.inProgress} in progress &middot; ${total.owed} owed to you &middot; ${m.lock ? `heavy job: ${esc(m.lock.owner)}${m.lock.minutes != null ? `, ${m.lock.minutes} min` : ""} &middot; ` : ""}${esc(stamp(now))}</span><button class="primary" data-prompt="all">Copy prompt for all</button><button class="ghost" id="theme" aria-label="Switch light or dark">Theme</button></header>
 <div class="cols${m.hawk ? " with-hawk" : ""}">
 <nav class="side" aria-label="Projects">${nav}</nav>
 ${m.hawk ? hawkPanel(m.hawk) : ""}

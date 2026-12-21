@@ -53,6 +53,14 @@ describe("ticket hub generator", () => {
     expect(html).not.toContain("Finished");
   });
 
+  it("shows the heavy-job lock's holder and age in the header, and nothing when it is free (AV-206)", () => {
+    const root = fixture();
+    generate(join(root, "hub.json"), NOW, { lock: () => ({ owner: "datamap/W-112", minutes: 4 }) });
+    expect(readFileSync(join(root, "out", "Tickets.html"), "utf8")).toContain("heavy job: datamap/W-112, 4 min");
+    generate(join(root, "hub.json"), NOW, { lock: () => null });
+    expect(readFileSync(join(root, "out", "Tickets.html"), "utf8")).not.toContain("heavy job:");
+  });
+
   it("builds the two panels: a status line per project and one-line rows in dependency order", () => {
     const root = fixture();
     ticket(join(root, "alpha"), "A-0-zero.md", { id: "A-0", title: "After five", status: "todo", depends: "[A-5]" });
@@ -118,8 +126,9 @@ describe("ticket hub generator", () => {
   });
 
   it("parses the page command and falls back to PEEP_HUB_JSON, then .peep/hub.json", () => {
-    expect(parseArgs(["page", "x/hub.json", "--no-gh"], {})).toEqual({ command: "page", config: "x/hub.json", flags: { noGh: true, now: "", all: false, slot: false } });
+    expect(parseArgs(["page", "x/hub.json", "--no-gh"], {})).toEqual({ command: "page", config: "x/hub.json", flags: { noGh: true, now: "", all: false, slot: false, close: false } });
     expect(parseArgs(["plan", "--all"], {})).toMatchObject({ command: "plan", flags: { all: true } });
+    expect(parseArgs(["supervise", "--close"], {})).toMatchObject({ command: "supervise", flags: { close: true } });
     expect(parseArgs(["old/hub.json"], {}).command).toBe("page");
     expect(parseArgs(["page"], { PEEP_HUB_JSON: "env.json" }).config).toBe("env.json");
     expect(parseArgs(["page"], {}).config).toBe(".peep/hub.json");

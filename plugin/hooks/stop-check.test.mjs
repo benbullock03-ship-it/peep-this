@@ -3,19 +3,29 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { check, MAX_TRIES, treeHash } from "./stop-check.mjs";
+import { check, lockedArgs, MAX_TRIES, treeHash } from "./stop-check.mjs";
 
 let tmp, repo;
+const oldLockHome = process.env.PEEP_LOCK_HOME;
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stop-"));
   repo = path.join(tmp, "repo");
   fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  process.env.PEEP_LOCK_HOME = tmp;
 });
-afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => {
+  if (oldLockHome === undefined) delete process.env.PEEP_LOCK_HOME; else process.env.PEEP_LOCK_HOME = oldLockHome;
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
 
+const setup = (text) => {
+  fs.mkdirSync(path.join(repo, ".peep"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".peep", "setup.md"), `---\n${text}\n---\n`);
+};
 const withScript = (body = "exit 0") => {
   fs.mkdirSync(path.join(repo, "scripts"), { recursive: true });
   fs.writeFileSync(path.join(repo, "scripts", "check.sh"), body + "\n");
+  setup("lock.floor: 0");
 };
 const fail = () => ({ ok: false, output: "1 failing" });
 const pass = () => ({ ok: true, output: "" });
@@ -97,9 +107,41 @@ test("fails open when bash cannot start", () => {
   }
 });
 
-test("really runs scripts/check.sh", () => {
+test("really runs scripts/check.sh, through the heavy-job lock in the lock home", () => {
   withScript("echo boom; exit 1");
   tree = "g";
   const r = check(ev(), { hash });
   expect([r.code, r.message.includes("boom")]).toEqual([2, true]);
+  expect(fs.existsSync(path.join(tmp, ".peep", "checks.queue"))).toBe(true);
+  expect(fs.existsSync(path.join(tmp, ".peep", "checks.lock"))).toBe(false);
+});
+
+test("the lock call names the repo as holder and passes the setup's memory floor (AV-206)", () => {
+  withScript();
+  const a = lockedArgs(repo, path.join(repo, "scripts", "check.sh"), { PEEP_LOCK_HOME: "L", CLAUDE_CODE_GIT_BASH_PATH: "B" });
+  expect(a.slice(1)).toEqual(["run", "L", "--owner", "repo/stop-check", "--cwd", repo, "--floor", "0", "--", "B", "scripts/check.sh"]);
+});
+
+test("setup stopCheck: off skips the check, a number sets the wait, and a green check-gate stamp is enough (AV-206)", () => {
+  withScript();
+  tree = "h";
+  let seen = null;
+  const spy = (file, root, t) => ((seen = t), fail());
+  setup("stopCheck: off");
+  expect(check(ev(), { run: spy, hash })).toEqual({ code: 0 });
+  expect(seen).toBe(null);
+  setup("stopCheck: 60");
+  expect(check(ev(), { run: spy, hash, gated: () => false }).code).toBe(2);
+  expect(seen).toBe(60000);
+  seen = null;
+  expect(check(ev(), { run: spy, hash, gated: () => true })).toEqual({ code: 0 });
+  expect(seen).toBe(null);
+});
+
+test("a check with no result says so and points at check-gate instead of passing silently (AV-206)", () => {
+  withScript();
+  tree = "i";
+  const r = check(ev(), { run: () => ({ ok: true, unknown: true, output: "" }), hash, timeout: 30000 });
+  expect(r.code).toBe(0);
+  expect(r.systemMessage).toMatch(/no result within 30 s[\s\S]*check-gate/);
 });

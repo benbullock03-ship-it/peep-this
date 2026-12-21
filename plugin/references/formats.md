@@ -26,6 +26,10 @@ At the repo root. The first Peep skill to run writes it after a 5-line read-back
 | `shoot.widths` | Widths Shoot covers; wins over `widths` | `widths` |
 | `stale.days` | Days a `doing` ticket's file may sit unchanged before Ducks lists it first and the peep worries | `3` |
 | `skills.off` | Pack skills to switch off, comma-separated names (`coderot, sneak`) | none |
+| `gate.ignore` | Generated tracked files that may be dirty when the push guard reads a `check-gate` stamp, comma-separated paths | none |
+| `release` | `owner` keeps this repo's releases and deploys for the owner even on a green release gate | none |
+| `lock.floor` | Free memory in GB under which the heavy-job lock waits before starting a job | `3` |
+| `stopCheck` | `off` (the Stop hook skips its check; use `check-gate`) or the seconds the hook waits, at most 170 | `170` |
 
 - `skills.off`, self-setup and the run count: `preamble.md`.
 - `tickets` is read by the widget backend too: keep it on its own line, value only, trailing `/`.
