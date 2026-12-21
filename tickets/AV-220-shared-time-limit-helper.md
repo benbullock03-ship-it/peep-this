@@ -1,7 +1,7 @@
 ---
 id: AV-220
 title: A shared time-limit helper every repo's checks use
-status: todo
+status: done
 depends: []
 ---
 
@@ -21,3 +21,16 @@ depends: []
 **May touch:** `plugin/bin/`, `plugin/hub/` config example, `plugin/skills/`, tests, `CLAUDE.md`.
 
 **Depends:** none. Links: AV-205 (check-gate stamp), AV-210, AV-219, AV-214.
+
+## Decisions taken without a ruling
+
+- One Node CLI, `plugin/bin/time-limit.mjs <tier> -- <cmd>`, no Python twin: the Python repos call it as a wrapper.
+- One limits file for every repo, `plugin/hub/time-limits.json`, not a per-repo copy, because the hub and the helper must agree and a copy could be raised quietly.
+- An overrun is judged after the check finishes; the helper never kills a check, because that would skip tests.
+- `check-gate.mjs` applies the `fast` tier itself (time of the command only, not the lock wait) and writes `ok: false` on an overrun. The Stop hook (`stop` tier) is not wired yet; it is for the next ticket that touches the hook.
+- `tests` is the passed count parsed from the output, null when the runner prints none.
+
+## Done 2026-12-21
+
+- `plugin/bin/time-limit.mjs`, `plugin/hub/time-limits.json`, `check-gate.mjs` uses `judge("fast")`; usage in `plugin/README.md` "Time limits" and `CLAUDE.md`.
+- Tests: `plugin/bin/time-limit.test.mjs` (over fails with one line and slowest tests, under passes, a row each run, `--limit` refused). `bash scripts/check.sh`: all legs passed (349 tests).

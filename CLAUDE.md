@@ -32,4 +32,5 @@ The first `cargo` build takes about 5 minutes; later ones are incremental. `scri
 - v1 is rows, waiting alerts, inline approvals, bars, the signpost, subagent and shell rows, the six Core floppies and Big Peep; everything else waits until after the release, and Coderot stays in Extras (AV-131).
 - The 9/10 bar: a newcomer installs in one step, gets a signpost Jump within 5 minutes without docs, runs `/peep:ticket` and `/peep:packup` unprompted by day 2, and nothing breaks across one Claude Code release (AV-131).
 - v1 ships as an unwatched open beta through the Claude Code plugin marketplace, and macOS comes straight after (AV-131).
+- Check time limits are in `plugin/hub/time-limits.json` (seconds); only the owner edits them, and `bin/time-limit.mjs` refuses a `--limit` flag (AV-220).
 - Don't redraw, restyle or add poses to the `peep.js` art, because it is the owner's; any change to it goes back to the owner.

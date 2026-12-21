@@ -7,11 +7,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gateFile, setupKey } from "../hooks/stop-check.mjs";
-import { machineLockHome, run as lockRun } from "../hub/lock.mjs";
+import { machineLockHome, runJob, spawnJob } from "../hub/lock.mjs";
+import { judge } from "./time-limit.mjs";
 
+/** `{ code, output, seconds }`; seconds covers the command only, not the wait for the lock. */
 const defaultRun = (cmd, root, owner) => {
   const floor = setupKey(root, "lock.floor");
-  return lockRun(machineLockHome(), owner, cmd, { cwd: root, ...(floor && Number.isFinite(Number(floor)) ? { floor: Number(floor) } : {}) });
+  const exec = async (c, cwd) => {
+    const t0 = Date.now();
+    return { ...(await spawnJob(c, cwd)), seconds: (Date.now() - t0) / 1000 };
+  };
+  return runJob(machineLockHome(), owner, cmd, { cwd: root, exec, ...(floor && Number.isFinite(Number(floor)) ? { floor: Number(floor) } : {}) });
 };
 
 /** `{ code, stamp?, error? }`; a failed run also stamps ok: false, so an older green stamp cannot outlive it. */
@@ -28,7 +34,12 @@ export async function gate(argv, { cwd = process.cwd(), run = defaultRun, now = 
     if (!fs.existsSync(path.join(root, "scripts", "check.sh"))) return { code: 64, error: "check-gate: no scripts/check.sh here; pass -- <the repo's fast check>" };
     cmd = [process.env.CLAUDE_CODE_GIT_BASH_PATH || "bash", "scripts/check.sh"];
   }
-  const code = await run(cmd, root, `${path.basename(root)}/check-gate`);
+  const ran = await run(cmd, root, `${path.basename(root)}/check-gate`);
+  const result = typeof ran === "number" ? { code: ran } : ran;
+  // Over the fast-check limit fails the gate (AV-220), so no green stamp is written for a check that overran.
+  const timed = result.seconds === undefined ? { code: result.code, lines: [] } : judge("fast", result, { root, now });
+  for (const l of timed.lines) console.error(l);
+  const code = timed.code;
   const stamp = { head, ok: code === 0, at: now().toISOString() };
   fs.mkdirSync(path.join(root, ".peep"), { recursive: true });
   fs.writeFileSync(gateFile(root), JSON.stringify(stamp) + "\n");
