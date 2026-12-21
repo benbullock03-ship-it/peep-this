@@ -25,3 +25,6 @@ dist-ssr
 .playwright-mcp/
 .peep/sneak/
 .peep/reports/
+graphify-out/
+.graphifyignore
+reports/batch/
