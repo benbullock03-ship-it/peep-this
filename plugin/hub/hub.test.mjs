@@ -8,6 +8,7 @@ import { addDates, credentialsIn, formatPlan, generate, holds, parseArgs, picks,
 import { allPrompt, depOrder, panelModel, projectPrompt } from "./page.mjs";
 
 const pageData =(html) => JSON.parse(gunzipSync(Buffer.from(JSON.parse(html.match(/<script id="hub-data" type="application\/json">(.*?)<\/script>/)[1]).z, "base64")));
+process.env.PEEP_LOCK_HOME = mkdtempSync(join(tmpdir(), "peep-lock-home-")); // never this machine's live lock
 const NOW = new Date("2026-12-04T12:00:00Z");
 const daysAgo = (n) => new Date(NOW.getTime() - n * 86400000);
 

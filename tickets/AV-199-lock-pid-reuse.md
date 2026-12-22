@@ -25,6 +25,7 @@ Found 20 Dec 2026 by the hub. The vault's `.peep/checks.lock` read `{"owner":"58
 
 - 22 Dec: `isHolder(pid, since)` in `lock.mjs` replaces the bare pid check in `acquire`, `holder` and `readQueue`. A process that started after the entry's `since` only reuses the pid. The start time comes from `Win32_Process` (cached 60 s), which also answers for `svchost`.
 - The liveness check now takes 1 to 2 s, so `acquire` re-reads the lock before deleting it and never removes one another waiter has just taken.
+- Follow-up the same night: on a busy laptop the PowerShell lookup pushed three tests past 5 s (they passed when rerun alone). An entry under a minute old now skips the lookup, since it cannot fail it, and the hub page tests no longer read this machine's real lock.
 - Built in a worktree, landed as one commit, because the main checkout's `plugin/` is live.
 
 ## Decisions taken without a ruling

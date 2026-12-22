@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { agentBoard, checkLog, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, parseReport, progressExcerpt, readReports } from "./extras.mjs";
 import { formatOwed, generate, owedSteps, plan } from "./hub.mjs";
 
+process.env.PEEP_LOCK_HOME = mkdtempSync(join(tmpdir(), "peep-lock-home-")); // never this machine's live lock
 const NOW = new Date("2026-12-13T12:00:00Z");
 const tmp = () => mkdtempSync(join(tmpdir(), "peep-extras-"));
 const pageText = (file) => {

@@ -34,12 +34,13 @@ export function startedAt(pid, now = Date.now()) {
   return start;
 }
 
-/** True while `pid` is the process that wrote an entry at `since`: a process that started later only reuses the pid (AV-199). An unknown start counts as the holder; the minute allows for a clock correction. */
+/** True while `pid` is the process that wrote an entry at `since`: a process that started later only reuses the pid (AV-199). An unknown start counts as the holder; the minute allows for a clock correction, and spares an entry younger than that the lookup. */
 export function isHolder(pid, since, { alive = pidAlive, started = startedAt } = {}) {
   if (!alive(pid)) return false;
-  if (!since || pid === process.pid) return true;
+  const latest = since + 60000;
+  if (!since || pid === process.pid || Date.now() <= latest) return true;
   const start = started(pid);
-  return !start || start <= since + 60000;
+  return !start || start <= latest;
 }
 
 export const FLOOR_GB = 3;

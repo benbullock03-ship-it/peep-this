@@ -106,6 +106,7 @@ describe("per-repo check lock", () => {
     expect(acquire(a, "later", 333, alive, { now: 11 * hour })).toBe(false);
     expect(isHolder(111, 9 * hour, { alive: () => true, started: () => null })).toBe(true); // start time unknown: never cleared
     expect(isHolder(111, undefined, { alive: () => true, started })).toBe(true);
+    expect(isHolder(111, Date.now(), { alive: () => true, started: () => { throw new Error("looked up"); } })).toBe(true); // a fresh entry costs no lookup
   });
 
   it("does not delete a lock another process took while the old holder was being checked (AV-199)", () => {
