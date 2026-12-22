@@ -28,8 +28,7 @@ wake: no other session is running, or the Sunday review
 
 ## Agent steps
 
-- [ ] At a moment when no other session is running, or at the Sunday review: `git apply .peep/patches/AV-202.patch`, run the self-check, commit. If `git apply` complains about line endings, add `--ignore-whitespace`.
-
+- [ ] At a moment when no other session is running, or at the Sunday review: `git apply .peep/patches/AV-202.patch`, run the self-check, commit.
 ## Decisions taken without a ruling
 
 - Self-check, May touch, Stops at and Signs off were missing and are filled in above.

@@ -1,3 +1,5 @@
+AV-202: nudge a turn that ends by asking for approval. Apply with: git apply .peep/patches/AV-202.patch
+
 diff --git a/plugin/hooks/stop-check.mjs b/plugin/hooks/stop-check.mjs
 index 80fe752..286b603 100644
 --- a/plugin/hooks/stop-check.mjs
