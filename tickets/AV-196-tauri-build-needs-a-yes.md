@@ -1,7 +1,7 @@
 ---
 id: AV-196
 title: npm run tauri build asks before it runs
-status: open
+status: done
 depends: []
 ---
 
@@ -15,5 +15,23 @@ Found 20 Dec 2026 (setup cleanup): CLAUDE.md said "Never publish without an expl
 **Stops at:** user-level settings (the owner's)
 **Signs off:** the owner
 
-- [ ] Ask rule or guard case added
-- [ ] Both commands tried in a fresh session
+- [x] Ask rule or guard case added
+- [x] Both commands tried in a fresh session (in a scratch folder, see Checks)
+
+## Progress
+
+- 22 Dec: `.claude/settings.json` gains `permissions.ask` for `npm run tauri build*`, `npm run tauri -- build*` and `npx tauri build*`, for Bash and PowerShell.
+
+## Decisions taken without a ruling
+
+- Tried in a scratch folder holding this same settings file and a dummy `tauri` script, so a rule that failed to match could not start a real release build. Headless, a prompt shows as a permission request that is refused, so an unattended session cannot build either.
+
+## Checks
+
+1. pass: `npm run tauri build` and `npx tauri build` ask; evidence: fresh `claude -p --allowedTools Bash` session, both in `permission_denials` ("Claude requested permissions to use Bash"), neither in the dummy's `ran.log`
+2. pass: `npm run tauri dev` does not ask; evidence: same session, it ran and `ran.log` holds `dev`
+3. not tried live: the PowerShell rules (same patterns, other tool name)
+
+## Done 2026-12-22
+
+`permissions.ask` in `.claude/settings.json`. Revert: `git revert` the commit titled "AV-196: ...".

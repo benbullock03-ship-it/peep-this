@@ -6,6 +6,14 @@
       "PowerShell(Get-ChildItem *)",
       "PowerShell(Get-Process *)",
       "mcp__plugin_playwright_playwright__browser_take_screenshot"
+    ],
+    "ask": [
+      "Bash(npm run tauri build*)",
+      "Bash(npm run tauri -- build*)",
+      "Bash(npx tauri build*)",
+      "PowerShell(npm run tauri build*)",
+      "PowerShell(npm run tauri -- build*)",
+      "PowerShell(npx tauri build*)"
     ]
   }
 }
