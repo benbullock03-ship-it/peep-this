@@ -33,7 +33,13 @@ depends: []
 - Junctions, not copies, for folders (Node's `symlinkSync(..., "junction")` needs no admin and no PowerShell); files are copied because file symlinks need admin on Windows.
 - Landing is rebase then `merge --ff-only`; a conflict stops and the ticket goes on the failed list rather than an automatic merge.
 
+- 22 Dec: first use on a real repo. The Peep This hub worker ran in `C:/Projects/agentview-worktrees/av-run-2212` with `node_modules` joined in, and `worktree.mjs land` fast-forwarded main to `7a58eac` (AV-199, 195, 196, 200), then pushed. A second worktree for AV-202 was added and removed; `git worktree list` no longer shows it and the main `node_modules` is intact. Only one worker wrote at a time, so the two-worker line stays open.
+
+## Agent steps
+
+- [ ] The orchestrator adds the `worktree` entries to the vault's `hub.json`: datamapuk's above, and for Peep This `"worktree": { "link": ["node_modules"] }`, because its `plugin/` is live and `.claude/rules/plugin.md` already asks for a worktree.
+- [ ] On the next run, start two workers on one of those repos at once, land both, and record the two hashes here.
+
 ## Owed before done
 
-- hub.json `worktree` entries per repo (datamapuk's above) are not written: this worker was cleared to edit only the Peep This entry. The orchestrator adds them.
-- A live run: two hub workers on one real repo in separate worktrees, both landed (the temp-repo test proves the mechanism, not a hub run).
+- The two agent steps above.
