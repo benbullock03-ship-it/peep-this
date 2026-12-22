@@ -1,9 +1,9 @@
 // Check lock: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] [--floor <GB>] [--stale <minutes>] -- <command...>
-// <repo>/.peep/checks.lock holds { owner, pid, since }; a lock whose pid is dead, or older than the stale limit, is cleared.
+// <repo>/.peep/checks.lock holds { owner, pid, since }; a lock whose pid is dead or reused, or older than the stale limit, is cleared.
 // The command runs in <repo>, or in --cwd when the lock folder is shared (machineLockHome: one heavy job on the machine).
 // Waiters queue in <repo>/.peep/checks.queue (JSON lines) and take the lock only as the first live entry, with free memory at or over the floor.
 // `request` queues a heavy job in <lock home>/.peep/jobs.queue for the orchestrator's `drain` (AV-211); `--retry` retries transient failures (AV-217).
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { freemem, homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -19,11 +19,34 @@ export const pidAlive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
 };
 
+const starts = new Map();
+
+/** Start time (epoch ms) of a running pid from Windows, cached for a minute because it costs a PowerShell start; null when unknown or not on Windows. */
+export function startedAt(pid, now = Date.now()) {
+  if (process.platform !== "win32") return null;
+  const hit = starts.get(pid);
+  if (hit && now - hit.at < 60000) return hit.start;
+  // CIM, not Get-Process: Get-Process hides the start time of system processes such as svchost, which do take over freed pids.
+  const script = `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}'; if ($p) { ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }`;
+  const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", timeout: 10000, windowsHide: true });
+  const start = Number(r.stdout) || null;
+  starts.set(pid, { start, at: now });
+  return start;
+}
+
+/** True while `pid` is the process that wrote an entry at `since`: a process that started later only reuses the pid (AV-199). An unknown start counts as the holder; the minute allows for a clock correction. */
+export function isHolder(pid, since, { alive = pidAlive, started = startedAt } = {}) {
+  if (!alive(pid)) return false;
+  if (!since || pid === process.pid) return true;
+  const start = started(pid);
+  return !start || start <= since + 60000;
+}
+
 export const FLOOR_GB = 3;
 export const STALE_MINUTES = 120;
 
 /** True when the lock is now ours; false when a live process holds it within the stale limit (a hung child past it loses the lock). */
-export function acquire(repo, owner, pid = process.pid, alive = pidAlive, { now = Date.now(), staleMinutes = STALE_MINUTES } = {}) {
+export function acquire(repo, owner, pid = process.pid, alive = isHolder, { now = Date.now(), staleMinutes = STALE_MINUTES } = {}) {
   const file = lockFile(repo);
   mkdirSync(dirname(file), { recursive: true });
   for (let tries = 0; tries < 3; tries++) {
@@ -33,19 +56,22 @@ export function acquire(repo, owner, pid = process.pid, alive = pidAlive, { now 
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
     }
+    const read = () => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
+    const text = read();
     let held;
-    try { held = JSON.parse(readFileSync(file, "utf8")); } catch { held = {}; }
-    if (held.pid && alive(held.pid) && !(held.since && now - held.since > staleMinutes * 60000)) return false;
-    rmSync(file, { force: true });
+    try { held = JSON.parse(text); } catch { held = {}; }
+    if (held.pid && alive(held.pid, held.since) && !(held.since && now - held.since > staleMinutes * 60000)) return false;
+    // The liveness check can take seconds: if another waiter has replaced the lock meanwhile, judge that one instead.
+    if (read() === text) rmSync(file, { force: true });
   }
   return false;
 }
 
 /** `{ owner, minutes }` of a live holder, for the hub page; null when free. */
-export function holder(repo, now = Date.now(), alive = pidAlive) {
+export function holder(repo, now = Date.now(), alive = isHolder) {
   try {
     const held = JSON.parse(readFileSync(lockFile(repo), "utf8"));
-    if (!held.pid || !alive(held.pid)) return null;
+    if (!held.pid || !alive(held.pid, held.since)) return null;
     return { owner: String(held.owner ?? "?"), minutes: held.since ? Math.max(0, Math.floor((now - held.since) / 60000)) : null };
   } catch { return null; }
 }
@@ -58,15 +84,15 @@ export function release(repo, pid = process.pid) {
 
 export const queueFile = (repo) => join(repo, ".peep", "checks.queue");
 
-/** Live queue entries in arrival order; garbled lines and dead pids are skipped. */
-export function readQueue(repo, alive = pidAlive) {
+/** Live queue entries in arrival order; garbled lines, dead pids and reused pids are skipped. */
+export function readQueue(repo, alive = isHolder) {
   let text = "";
   try { text = readFileSync(queueFile(repo), "utf8"); } catch {}
   const out = [];
   for (const line of text.split("\n")) {
     try {
       const e = JSON.parse(line);
-      if (e && e.pid && alive(e.pid)) out.push(e);
+      if (e && e.pid && alive(e.pid, e.since)) out.push(e);
     } catch {}
   }
   return out;
@@ -148,7 +174,7 @@ export async function runJob(repo, owner, command, { poll = 3000, sleep = (ms) =
     if (q[0]?.pid === pid) {
       const gb = free() / 2 ** 30;
       if (gb < floor) tell(`checks lock: waiting, ${gb.toFixed(1)} GB free is under the ${floor} GB floor`);
-      else if (acquire(repo, owner, pid, pidAlive, { staleMinutes })) break;
+      else if (acquire(repo, owner, pid, isHolder, { staleMinutes })) break;
       else { const h = holder(repo); tell(`checks lock busy: held by ${h?.owner ?? "?"}${h?.minutes != null ? `, ${h.minutes} min` : ""}`); }
     } else tell(`checks lock busy: queue position ${q.findIndex((e) => e.pid === pid) + 1} of ${q.length}`);
     await sleep(poll);

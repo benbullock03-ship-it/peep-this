@@ -1,7 +1,7 @@
 ---
 id: AV-199
 title: The check lock treats a reused pid as a live holder
-status: open
+status: done
 depends: []
 ---
 
@@ -17,6 +17,30 @@ Found 20 Dec 2026 by the hub. The vault's `.peep/checks.lock` read `{"owner":"58
 **Stops at:** check scripts.
 **Signs off:** the owner.
 
-- [ ] Liveness compares pid plus start time (or image name)
-- [ ] Reused-pid test, red then green
-- [ ] Queue entries use the same check
+- [x] Liveness compares pid plus start time (or image name)
+- [x] Reused-pid test, red then green
+- [x] Queue entries use the same check
+
+## Progress
+
+- 22 Dec: `isHolder(pid, since)` in `lock.mjs` replaces the bare pid check in `acquire`, `holder` and `readQueue`. A process that started after the entry's `since` only reuses the pid. The start time comes from `Win32_Process` (cached 60 s), which also answers for `svchost`.
+- The liveness check now takes 1 to 2 s, so `acquire` re-reads the lock before deleting it and never removes one another waiter has just taken.
+- Built in a worktree, landed as one commit, because the main checkout's `plugin/` is live.
+
+## Decisions taken without a ruling
+
+- No new field in the lock or queue file: `since` already bounds the holder's start, so locks and entries written by the old code are judged correctly too.
+- An unknown start time, or an entry with no `since`, counts as the holder. A start up to 60 s after `since` also does, to allow for a clock correction.
+- Windows only; elsewhere the check stays "is the pid alive".
+- The abandoned 20 Dec attempt in `C:/Projects/agentview-av198` (adds a `start` field, predates AV-206) was not used and is untouched.
+
+## Checks
+
+1. pass: a lock or queue entry is live only if its pid is the process that took it; evidence: "a reused pid (alive, started after the entry was written) holds neither the lock nor a queue place", red (3 failed, 13 passed) then green
+2. pass: a lock taken by another waiter during the check survives; evidence: "does not delete a lock another process took while the old holder was being checked", red then green
+3. pass: a real Windows start time is read; evidence: "reads a real process's start time from Windows"
+4. pass: callers unbroken; evidence: `npx vitest run` on the lock, check-gate, stop-check and hub tests, 51 passed
+
+## Done 2026-12-22
+
+`plugin/hub/lock.mjs` and `plugin/hub/lock.test.mjs`. Revert: `git revert` the commit titled "AV-199: ...".

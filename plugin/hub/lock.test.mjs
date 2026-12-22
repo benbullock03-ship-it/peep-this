@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { acquire, bashPath, commandLine, drain, holder, lockFile, readJobs, release, request, resolveRepo, run } from "./lock.mjs";
+import { acquire, bashPath, commandLine, drain, holder, isHolder, lockFile, readJobs, readQueue, release, request, resolveRepo, run, startedAt } from "./lock.mjs";
 
 const repo = () => mkdtempSync(join(tmpdir(), "peep-lock-"));
 
@@ -50,7 +50,7 @@ describe("per-repo check lock", () => {
     const a = repo();
     mkdirSync(join(a, ".peep"));
     const q = join(a, ".peep", "checks.queue");
-    writeFileSync(q, JSON.stringify({ owner: "first", pid: process.ppid, since: 1 }) + "\n" + "garbage\n");
+    writeFileSync(q, JSON.stringify({ owner: "first", pid: process.ppid, since: Date.now() }) + "\n" + "garbage\n");
     let slept = 0;
     const code = await run(a, "later", [process.execPath, "-e", "process.exit(0)"], {
       poll: 1,
@@ -92,6 +92,41 @@ describe("per-repo check lock", () => {
     expect(acquire(a, "next", 222, () => true, { now: 1000 + 121 * 60000 })).toBe(true);
     expect(holder(a, 1000 + 121 * 60000, () => true).owner).toBe("next");
   });
+
+  it("a reused pid (alive, started after the entry was written) holds neither the lock nor a queue place (AV-199)", () => {
+    const a = repo();
+    const hour = 3600000;
+    const started = () => 10 * hour;
+    const alive = (pid, since) => isHolder(pid, since, { alive: () => true, started });
+    acquire(a, "gone", 111, () => true, { now: 9 * hour });
+    expect(holder(a, 11 * hour, alive)).toBe(null);
+    writeFileSync(join(a, ".peep", "checks.queue"), [{ owner: "gone", pid: 111, since: 9 * hour }, { owner: "real", pid: 112, since: 10 * hour }].map((e) => JSON.stringify(e) + "\n").join(""));
+    expect(readQueue(a, alive).map((e) => e.owner)).toEqual(["real"]);
+    expect(acquire(a, "next", 222, alive, { now: 11 * hour })).toBe(true);
+    expect(acquire(a, "later", 333, alive, { now: 11 * hour })).toBe(false);
+    expect(isHolder(111, 9 * hour, { alive: () => true, started: () => null })).toBe(true); // start time unknown: never cleared
+    expect(isHolder(111, undefined, { alive: () => true, started })).toBe(true);
+  });
+
+  it("does not delete a lock another process took while the old holder was being checked (AV-199)", () => {
+    const a = repo();
+    acquire(a, "dead", 111, () => true);
+    const alive = (pid) => {
+      if (pid === 111) writeFileSync(lockFile(a), JSON.stringify({ owner: "winner", pid: 222, since: Date.now() }));
+      return pid === 222;
+    };
+    expect(acquire(a, "loser", 333, alive)).toBe(false);
+    expect(JSON.parse(readFileSync(lockFile(a), "utf8")).owner).toBe("winner");
+  });
+
+  it.runIf(process.platform === "win32")("reads a real process's start time from Windows (AV-199)", () => {
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+    try {
+      expect(Math.abs(startedAt(child.pid) - Date.now())).toBeLessThan(60000);
+      expect(isHolder(child.pid, Date.now())).toBe(true);
+      expect(isHolder(child.pid, Date.now() - 3600000)).toBe(false);
+    } finally { child.kill(); }
+  }, 30000); // starts PowerShell
 
   it("waits under the memory floor and says why, then runs once memory frees", async () => {
     const a = repo();
