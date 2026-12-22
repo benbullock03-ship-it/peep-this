@@ -32,7 +32,15 @@ depends: []
 - No run plan template exists in the vault (`Runs/2026-12-21 plan.md` is a one-off note), so there is no template to strip; the hub skill tells plans to link `owed.md` instead of keeping a list.
 - The TickTick sync stays an orchestrator step reading `ticktick.json` (the plugin has no TickTick client).
 
+- 22 Dec: nothing is left to build in this repo. Looked at the vault: `_tools/now.py` still does not read `owed.md`, and `.peep/owed.md` and `.peep/ticktick.json` are untracked and not ignored. A hub session is running there, so neither was changed.
+
+## Agent steps
+
+Both belong to a session in the vault (`C:/Projects/Bens Second Brain`), checked with its `bash scripts/check.sh`.
+
+- [ ] `_tools/now.py` takes the owed entries in `Now.md` from `.peep/owed.md` instead of canvas cards, with a test in `_tools/test_now.py`.
+- [ ] Ignore `.peep/owed.md` and `.peep/ticktick.json` in the vault, as SB-35 did for the other generated files.
+
 ## Owed before done
 
-- Vault `_tools/now.py` (Now.md) should read `.peep/owed.md` for its owed entries instead of canvas cards; this worker was cleared to edit only the vault's `hub.json`. A vault session does it, with the vault's `bash scripts/check.sh`.
-- The vault's new `.peep/owed.md` and `.peep/ticktick.json` (after the next refresh) need tracking or ignoring like `.peep/Tickets.html`.
+- The two agent steps above. Until the first is done, closing an owed ticket does not change `Now.md`.
