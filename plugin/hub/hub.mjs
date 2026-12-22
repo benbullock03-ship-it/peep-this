@@ -2,11 +2,12 @@
 // Reads the repos named in the config and writes one static page plus owed.json beside it. Never writes tickets.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { freemem } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentBoard, checkLog, commandsOf, doneThisWeek, ghGate, groupSteps, ownerCommands, parseOwnerSteps, progressExcerpt, readReports, repoLive, staleProgress } from "./extras.mjs";
 import { readHawk } from "./hawk.mjs";
-import { holder, machineLockHome, pidAlive } from "./lock.mjs";
+import { CAP_MINUTES, holder, machineLockHome, pidAlive } from "./lock.mjs";
 import { speedOf } from "./speed.mjs";
 import { formatPass, pass } from "./supervisor.mjs";
 import { renderPage } from "./page.mjs";
@@ -369,11 +370,47 @@ export function formatOwed(groups) {
   return groups.flatMap((g) => [`${g.place}:`, ...g.steps.map((s) => `  ${++n}. [${s.as}] ${s.id} ${s.what || "(private)"}${s.open ? ` | open: ${s.open}` : ""}${s.run ? ` | run: ${s.run}` : ""}${s.check ? ` | check: ${s.check}` : ""}${s.found ? ` | NOT OWED, already exists: ${s.found.join("; ")}` : ""}`)]).join("\n");
 }
 
+const TEN_MINUTES = 600000;
+
+/** One watchdog pass (AV-200): an ALERT per lock held past the cap, at once and then every 10 minutes, and a heartbeat every 10. `state` carries over between passes. */
+export function watchTick(state, now, { holders, freeGb, commits }, cap = CAP_MINUTES) {
+  const out = [];
+  const held = holders();
+  const over = held.filter((h) => h.minutes > cap);
+  const alerted = state.alerted ?? new Map();
+  state.alerted = new Map(over.map((h) => [h.where, alerted.get(h.where)]));
+  for (const h of over) {
+    const last = alerted.get(h.where);
+    if (last !== undefined && now - last < TEN_MINUTES) continue;
+    state.alerted.set(h.where, now);
+    out.push(`ALERT lock ${h.where} held ${h.minutes} min by ${h.owner}, over the ${cap} min cap: stop the job or ask its session why`);
+  }
+  if (state.beat === undefined || now - state.beat >= TEN_MINUTES) {
+    state.beat = now;
+    const locks = held.map((h) => `${h.where} ${h.owner} ${h.minutes ?? "?"} min`).join(", ") || "free";
+    const last = commits().map((c) => `${c.repo} ${c.minutes} min ago`).join(", ") || "no repo running";
+    out.push(`heartbeat: locks ${locks}; ${freeGb().toFixed(1)} GB free; last commit ${last}`);
+  }
+  return out;
+}
+
+/** What `watchTick` reads: every checks.lock (machine, hub home, each repo), free memory, and the working repos' last commits. */
+function watchIo(cfg) {
+  const dirs = new Map([["machine", machineLockHome()], ["hub home", cfg.home], ...cfg.projects.map((p) => [p.name, p.repo])]);
+  return {
+    holders: () => [...dirs].flatMap(([where, dir]) => { const h = holder(dir); return h ? [{ where, ...h }] : []; }),
+    freeGb: () => freemem() / 2 ** 30,
+    commits: () => cfg.projects.filter((p) => readRun(cfg.home).some((a) => a.repo === p.name && a.state === "working")).flatMap((p) => {
+      try { return [{ repo: p.name, minutes: Math.floor((Date.now() / 1000 - Number(execFileSync("git", ["-C", p.repo, "log", "-1", "--format=%ct"], { encoding: "utf8" }))) / 60) }]; } catch { return []; }
+    }),
+  };
+}
+
 /** `page [config]`, or the older bare `<config.json>`; config falls back to `PEEP_HUB_JSON`, then `.peep/hub.json`. */
 export function parseArgs(args, env = process.env) {
   const flags = { noGh: args.includes("--no-gh"), now: args.includes("--now") ? args[args.indexOf("--now") + 1] : "", all: args.includes("--all"), slot: args.includes("--slot"), close: args.includes("--close") };
   const rest = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--now");
-  const named = ["page", "plan", "owed", "supervise", "summary"].includes(rest[0]);
+  const named = ["page", "plan", "owed", "supervise", "summary", "watch"].includes(rest[0]);
   const command = named ? rest[0] : rest[0]?.endsWith(".json") ? "page" : "";
   const config = named ? rest[1] : rest[0];
   return { command, config: config ?? env.PEEP_HUB_JSON ?? ".peep/hub.json", flags };
@@ -404,6 +441,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (command === "supervise") {
     console.log(formatPass(pass(loadConfig(config), now, { closing: flags.close })));
     process.exit(0);
+  }
+  if (command === "watch") {
+    const io = watchIo(loadConfig(config));
+    const state = {};
+    while (true) {
+      for (const l of watchTick(state, Date.now(), io)) console.log(l);
+      await new Promise((r) => setTimeout(r, 60000));
+    }
   }
   if (command === "plan") {
     const cfg = loadConfig(config);

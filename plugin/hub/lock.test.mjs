@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { acquire, bashPath, commandLine, drain, holder, isHolder, lockFile, readJobs, readQueue, release, request, resolveRepo, run, startedAt } from "./lock.mjs";
+import { acquire, bashPath, commandLine, defaultCap, drain, holder, isHolder, lockFile, pidAlive, readJobs, readQueue, release, request, resolveRepo, run, startedAt } from "./lock.mjs";
 
 const repo = () => mkdtempSync(join(tmpdir(), "peep-lock-"));
 
@@ -206,6 +206,29 @@ describe("per-repo check lock", () => {
     expect(existsSync(lockFile(home))).toBe(false);
     expect(readJobs(home)).toEqual([]);
   }, 30000);
+
+  it("a job past --max-minutes is stopped with its children, reported as TIMEOUT, and frees the lock (AV-200)", () => {
+    const home = repo();
+    const script = fileURLToPath(new URL("./lock.mjs", import.meta.url));
+    const pids = join(home, "pids.txt");
+    writeFileSync(join(home, "child.cjs"), `require("fs").appendFileSync(${JSON.stringify(pids)}, process.pid + "\\n"); setTimeout(() => {}, 60000);\n`);
+    writeFileSync(join(home, "job.cjs"), `require("child_process").spawn(process.execPath, ["child.cjs"], { stdio: "inherit" }); require("./child.cjs");\n`);
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [script, "run", home, "--floor", "0", "--retry", "--max-minutes", "0.05", "--", "node job.cjs; true"], { encoding: "utf8" });
+    expect(Date.now() - t0).toBeLessThan(20000);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("TIMEOUT after 0.05 min");
+    expect(r.stderr).toContain("retries: 0; stopped: TIMEOUT after 0.05 min");
+    expect(existsSync(lockFile(home))).toBe(false);
+    const started = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+    expect(started).toHaveLength(2);
+    expect(started.filter(pidAlive)).toEqual([]);
+  }, 30000);
+
+  it("caps jobs on the machine lock at 20 minutes by default, and no other lock (AV-200)", () => {
+    expect(defaultCap("C:/Users/x", "C:/Users/x")).toBe(20);
+    expect(defaultCap("C:/Projects/y", "C:/Users/x")).toBe(0);
+  });
 
   it("two jobs started together run one after the other", async () => {
     const home = repo();

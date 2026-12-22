@@ -1,4 +1,4 @@
-// Check lock: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] [--floor <GB>] [--stale <minutes>] -- <command...>
+// Check lock: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] [--floor <GB>] [--stale <minutes>] [--max-minutes <N>] -- <command...>
 // <repo>/.peep/checks.lock holds { owner, pid, since }; a lock whose pid is dead or reused, or older than the stale limit, is cleared.
 // The command runs in <repo>, or in --cwd when the lock folder is shared (machineLockHome: one heavy job on the machine).
 // Waiters queue in <repo>/.peep/checks.queue (JSON lines) and take the lock only as the first live entry, with free memory at or over the floor.
@@ -142,17 +142,38 @@ export function resolveRepo(arg, { env = process.env, cwd = process.cwd(), exist
   return exists(guess) ? guess : arg;
 }
 
-/** Spawns one command, echoing its output and keeping the last 8 KB for the retry classifier: `{ code, signal, output }`. */
-export function spawnJob(command, cwd, bash = bashPath()) {
+/** Minutes a job may hold the machine lock before it is stopped (AV-200). */
+export const CAP_MINUTES = 20;
+/** The cap a `run` gets when it names none: 20 minutes on the machine lock, 0 (no cap) on a repo's own lock. */
+export const defaultCap = (repo, home = machineLockHome()) => (resolve(repo) === resolve(home) ? CAP_MINUTES : 0);
+
+function killTree(pid) {
+  if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  else try { process.kill(-pid, "SIGKILL"); } catch {}
+}
+
+/**
+ * Spawns one command, echoing its output and keeping the last 8 KB for the retry classifier: `{ code, signal, output }`.
+ * Past `maxMinutes` (0 = no cap) it stops the whole process tree and adds `timeout: "TIMEOUT after N min"`.
+ */
+export function spawnJob(command, cwd, bash = bashPath(), maxMinutes = 0) {
   const [file, args] = commandLine(command, bash);
   return new Promise((done) => {
     let output = "";
     const keep = (out) => (b) => { out.write(b); output = (output + b).slice(-8192); };
-    const child = spawn(file, args, { cwd, shell: !bash, stdio: ["inherit", "pipe", "pipe"] });
+    // Off Windows a capped job leads its own process group, so killTree can reach its children.
+    const child = spawn(file, args, { cwd, shell: !bash, stdio: ["inherit", "pipe", "pipe"], detached: maxMinutes > 0 && process.platform !== "win32" });
+    const timer = maxMinutes > 0 && setTimeout(() => {
+      const timeout = `TIMEOUT after ${maxMinutes} min`;
+      killTree(child.pid);
+      console.error(`checks lock: ${timeout}, job stopped with its child processes`);
+      // Exit 1 and "FAILED", not 124: the retry classifier must read a capped job as a failure, never as a transient timeout to run again.
+      done({ code: 1, signal: null, output: `${output}\nFAILED: ${timeout}`, timeout });
+    }, maxMinutes * 60000);
     child.stdout.on("data", keep(process.stdout));
     child.stderr.on("data", keep(process.stderr));
-    child.on("close", (code, signal) => done({ code: code ?? 1, signal, output }));
-    child.on("error", (e) => done({ code: 1, signal: null, output: output + String(e.message) }));
+    child.on("close", (code, signal) => { clearTimeout(timer); done({ code: code ?? 1, signal, output }); });
+    child.on("error", (e) => { clearTimeout(timer); done({ code: 1, signal: null, output: output + String(e.message) }); });
   });
 }
 
@@ -161,7 +182,7 @@ export async function run(repo, owner, command, opts = {}) {
 }
 
 /** run() with the child's `{ code, signal, output }`; the lock is held only while the command runs. */
-export async function runJob(repo, owner, command, { poll = 3000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), cwd = repo, floor = FLOOR_GB, free = freemem, staleMinutes = STALE_MINUTES, exec = spawnJob } = {}) {
+export async function runJob(repo, owner, command, { poll = 3000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), cwd = repo, floor = FLOOR_GB, free = freemem, staleMinutes = STALE_MINUTES, maxMinutes = 0, exec = spawnJob } = {}) {
   const pid = process.pid;
   let queued = false;
   let told = "";
@@ -182,19 +203,21 @@ export async function runJob(repo, owner, command, { poll = 3000, sleep = (ms) =
   dequeue(repo, pid);
   queued = false;
   try {
-    return await exec(command, cwd);
+    return await exec(command, cwd, undefined, maxMinutes);
   } finally {
     done();
   }
 }
 
 /** Runs under the lock and retries transient failures (AV-217), releasing the lock during each backoff. */
-export function runWithRetry(repo, owner, command, opts = {}, retryOpts = {}) {
+export async function runWithRetry(repo, owner, command, opts = {}, retryOpts = {}) {
   const floor = opts.floor ?? FLOOR_GB;
   const free = opts.free ?? freemem;
   const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const waitMemory = async () => { while (free() / 2 ** 30 < floor) await sleep(opts.poll ?? 3000); };
-  return withRetry(() => runJob(repo, owner, command, opts), { waitMemory, ...retryOpts });
+  let last = {};
+  const r = await withRetry(async () => (last = await runJob(repo, owner, command, opts)), { waitMemory, ...retryOpts });
+  return last.timeout ? { ...r, cause: last.timeout } : r;
 }
 
 // Heavy-job requests (AV-211): a worker queues a named job and moves on; the orchestrator drains the queue one at a time.
@@ -217,7 +240,7 @@ export function request(home, { name, repo, command, owner = "agent", report = "
 const dropJob = (home, id) => writeFileSync(jobsFile(home), readJobs(home).filter((j) => j.id !== id).map((j) => JSON.stringify(j) + "\n").join(""));
 
 /** Runs every queued job in arrival order through the lock with retries, appends each result line to the job's report, and returns the lines. */
-export async function drain(home, { runOne = (j) => runWithRetry(home, `${j.owner}/${j.name}`, j.command, { cwd: j.repo }), now = () => new Date() } = {}) {
+export async function drain(home, { runOne = (j) => runWithRetry(home, `${j.owner}/${j.name}`, j.command, { cwd: j.repo, maxMinutes: CAP_MINUTES }), now = () => new Date() } = {}) {
   const lines = [];
   for (let job = readJobs(home)[0]; job; job = readJobs(home)[0]) {
     const r = await runOne(job);
@@ -234,7 +257,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const dash = args.indexOf("--");
   const opt = (name) => { const i = args.indexOf(name); return i > 0 && (dash < 0 || i < dash) ? args[i + 1] : undefined; };
   const num = (name, d) => (opt(name) !== undefined && Number.isFinite(Number(opt(name))) ? Number(opt(name)) : d);
-  const usage = "usage: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] [--floor <GB>] [--stale <minutes>] [--retry] -- <command...>\n"
+  const usage = "usage: node lock.mjs run <repo> [--owner <who>] [--cwd <dir>] [--floor <GB>] [--stale <minutes>] [--max-minutes <N>] [--retry] -- <command...>\n"
     + "       node lock.mjs request <repo> --name <job> [--owner <who>] [--report <file>] -- <command...>\n"
     + "       node lock.mjs drain | jobs";
   const home = machineLockHome();
@@ -257,7 +280,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`queued heavy job ${job.name} (${job.id}); the orchestrator runs it under the lock and writes the result to ${job.report || "its drain output"}`);
     process.exit(0);
   }
-  const opts = { cwd: opt("--cwd") ? resolveRepo(opt("--cwd")) : repo, floor: num("--floor", FLOOR_GB), staleMinutes: num("--stale", STALE_MINUTES) };
+  const opts = { cwd: opt("--cwd") ? resolveRepo(opt("--cwd")) : repo, floor: num("--floor", FLOOR_GB), staleMinutes: num("--stale", STALE_MINUTES), maxMinutes: num("--max-minutes", defaultCap(repo, home)) };
   if (args.includes("--retry")) {
     const r = await runWithRetry(repo, opt("--owner") ?? "agent", command, opts);
     console.error(formatRetry(r));

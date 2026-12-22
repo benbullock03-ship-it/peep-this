@@ -1,7 +1,7 @@
 ---
 id: AV-200
 title: Full checks run in CI, never as a long laptop job
-status: open
+status: done
 depends: []
 ---
 
@@ -24,7 +24,33 @@ Owner, 20 Dec 2026: "I cannot be pissing about waiting for it". A sweep agent ra
 **Stops at:** repo check scripts, workflow files in other repos.
 **Signs off:** the owner.
 
-- [ ] `ciFull` read from hub.json; close-out reads CI for HEAD rather than running locally
-- [ ] `--max-minutes` on lock.mjs, kills the whole process tree, frees the lock
-- [ ] Hub and ticket skills updated
-- [ ] Tests, red then green
+- [x] `ciFull` read from hub.json; close-out reads CI for HEAD rather than running locally (as `fullCheck: "ci:<workflow>"`, AV-210)
+- [x] `--max-minutes` on lock.mjs, kills the whole process tree, frees the lock
+- [x] Hub and ticket skills updated
+- [x] Tests, red then green
+
+## Progress
+
+- 22 Dec: points 1 and 4 were already met by AV-210: `fullCheck: "ci:<workflow>"` and `bin/ci-check.mjs`. The vault's `hub.json` declares it for datamap.uk, datamap.cymru and Siambr.
+- `lock.mjs`: `--max-minutes N`, 20 by default on the machine lock and in `drain`, none on a repo's own lock. Past it the process tree is killed, the lock freed, and the result is `TIMEOUT after N min` with exit 1.
+- `hub.mjs watch`: the watchdog of point 6. `hub-watchdog.sh` was not found in the vault, so it is built from this ticket's description.
+- Hub skill: watchdog at dispatch, the local full suite rule, and real-database sweeps only as a night job. Ticket skill: the same local full suite rule.
+
+## Decisions taken without a ruling
+
+- `ciFull` was not added as a second key, because `fullCheck: "ci:<workflow>"` already says the same thing.
+- A capped job is never retried, so it cannot take the lock for another 20 minutes three times over.
+- `check-gate` and the Stop hook call the lock directly and get no cap; both files are off limits to this run. The watchdog alerts on them.
+- Point 5 is a rule in the skill only. Whether datamapuk has a night sweep scheduled was not checked (other repo).
+
+## Checks
+
+1. pass: a repo with a CI gate reads the CI run and runs nothing locally; evidence: `plugin/bin/ci-check.test.mjs` (AV-210), in the 51 passed below
+2. pass: a job past the cap is stopped with its children, reported and frees the lock; evidence: "a job past --max-minutes is stopped with its children, reported as TIMEOUT, and frees the lock", red (ran 60 s) then green, both pids dead
+3. pass: the default is 20 on the machine lock; evidence: "caps jobs on the machine lock at 20 minutes by default, and no other lock"
+4. pass: the watchdog alerts, repeats and beats; evidence: "watch alerts on a lock held past the cap...", red then green, and one live pass on the vault's config: `heartbeat: locks machine datamapuk/stop-check 0 min; 6.1 GB free; last commit pollmapuk 3 min ago, ...`
+5. pass: the skills say so; evidence: `pack.test.mjs` "a local full suite is capped and the hub runs one watchdog (AV-200)"
+
+## Done 2026-12-22
+
+`npx vitest run plugin/hub/lock.test.mjs plugin/hub/hub.test.mjs plugin/bin`: 51 passed. Revert: `git revert` the commit titled "AV-200: ...".

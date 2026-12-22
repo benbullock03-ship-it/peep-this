@@ -122,6 +122,12 @@ test("full suites run through the per-repo lock; hub workers queue heavy jobs an
   expect(`${hub}${brief}`).not.toMatch(/checks\.lock.*scratchpad/);
 });
 
+test("a local full suite is capped and the hub runs one watchdog (AV-200)", () => {
+  for (const s of [hub, read("./skills/ticket/SKILL.md")]) expect(s).toMatch(/local full suite runs only for a repo with no CI gate[^\n]*`TIMEOUT after N min`/);
+  expect(hub).toMatch(/at dispatch start one `node "\$\{CLAUDE_PLUGIN_ROOT\}\/hub\/hub\.mjs" watch`[^\n]*stop it at close-out/);
+  expect(hub).toContain("runs only as a scheduled night job");
+});
+
 test("hub work runs as background claude -p sessions in each repo, with the done rule in the brief", () => {
   const sec = hub.split("## 2. run")[1].split("## 3. Close out")[0];
   for (const k of ['cd "<repo>" && claude -p --permission-mode auto', "run_in_background", "never two sessions in one repo", "Done means `scripts/check.sh` passes", "off limits", "A report without `scripts/check.sh` output", "--resume"]) expect(sec).toContain(k);

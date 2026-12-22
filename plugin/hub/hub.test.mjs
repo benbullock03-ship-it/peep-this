@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { addDates, credentialsIn, formatPlan, generate, holds, parseArgs, picks, plan, readEnvNames, ticketText } from "./hub.mjs";
+import { addDates, credentialsIn, formatPlan, generate, holds, parseArgs, picks, plan, readEnvNames, ticketText, watchTick } from "./hub.mjs";
 import { allPrompt, depOrder, panelModel, projectPrompt } from "./page.mjs";
 
 const pageData =(html) => JSON.parse(gunzipSync(Buffer.from(JSON.parse(html.match(/<script id="hub-data" type="application\/json">(.*?)<\/script>/)[1]).z, "base64")));
@@ -191,6 +191,25 @@ describe("ticket hub generator", () => {
     const rows = generate(join(root, "hub.json"), NOW).model.projects[0].rows;
     const row = (id) => rows.find((r) => r.id === id);
     expect([row("A-6").ready, row("A-6").waitsOn, row("A-7").ready, row("A-7").waitsOn]).toEqual([true, [], false, ["blocked"]]);
+  });
+
+  it("watch alerts on a lock held past the cap, repeats every 10 minutes, and gives a heartbeat every 10 (AV-200)", () => {
+    const state = {};
+    let held = [{ where: "home", owner: "datamapuk/S-321", minutes: 21 }];
+    const io = { holders: () => held, freeGb: () => 6.25, commits: () => [{ repo: "Alpha", minutes: 12 }] };
+    const at = (m) => watchTick(state, m * 60000, io);
+    expect(at(0)).toEqual([
+      "ALERT lock home held 21 min by datamapuk/S-321, over the 20 min cap: stop the job or ask its session why",
+      "heartbeat: locks home datamapuk/S-321 21 min; 6.3 GB free; last commit Alpha 12 min ago",
+    ]);
+    expect(at(1)).toEqual([]);
+    expect(at(10)).toHaveLength(2);
+    held = [];
+    expect(at(11)).toEqual([]);
+    held = [{ where: "home", owner: "x", minutes: 25 }];
+    expect(at(12)).toHaveLength(1); // a new hold alerts at once
+    held = [{ where: "home", owner: "x", minutes: 20 }];
+    expect(at(20)).toEqual(["heartbeat: locks home x 20 min; 6.3 GB free; last commit Alpha 12 min ago"]);
   });
 
   it("parses the page command and falls back to PEEP_HUB_JSON, then .peep/hub.json", () => {
