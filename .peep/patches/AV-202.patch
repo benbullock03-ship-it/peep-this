@@ -1,0 +1,60 @@
+diff --git a/plugin/hooks/stop-check.mjs b/plugin/hooks/stop-check.mjs
+index 80fe752..286b603 100644
+--- a/plugin/hooks/stop-check.mjs
++++ b/plugin/hooks/stop-check.mjs
+@@ -145,11 +145,21 @@ export async function check(event, { run = defaultRun, hash = treeHash, gated =
+   return { code: 2, message: `scripts/check.sh failed (try ${tries + 1} of ${MAX_TRIES}). Fix it before stopping:\n${r.output}\nChecks failed` };
+ }
+
++export const NUDGE = "Owner rule: run it yourself unless it needs a secret, UAC, a device, money or a ruling. Do it, or say which of those it needs.";
++const ASKS = /\b(can i|shall i|should i|want me to|do you want)\b[^?]*\?/i;
++
++/** check(), then one nudge when the last message's final paragraph asks for approval (AV-202); `stop_hook_active` keeps it to once a turn. */
++export async function stop(event, opts) {
++  const r = await check(event, opts);
++  const last = String(event.last_assistant_message ?? "").trim().split(/\n\s*\n/).at(-1);
++  return r.code === 0 && !event.stop_hook_active && ASKS.test(last) ? { code: 2, message: NUDGE } : r;
++}
++
+ async function main() {
+   let raw = "";
+   for await (const c of process.stdin) raw += c;
+   try {
+-    const { code, message, systemMessage } = await check(JSON.parse(raw));
++    const { code, message, systemMessage } = await stop(JSON.parse(raw));
+     if (message) process.stderr.write(message + "\n");
+     if (systemMessage) process.stdout.write(JSON.stringify({ systemMessage }) + "\n");
+     process.exit(code);
+diff --git a/plugin/hooks/stop-check.test.mjs b/plugin/hooks/stop-check.test.mjs
+index 8f32ef8..747e82f 100644
+--- a/plugin/hooks/stop-check.test.mjs
++++ b/plugin/hooks/stop-check.test.mjs
+@@ -3,7 +3,7 @@ import fs from "node:fs";
+ import os from "node:os";
+ import path from "node:path";
+ import { afterEach, beforeEach, expect, test } from "vitest";
+-import { check, MAX_TRIES, treeHash } from "./stop-check.mjs";
++import { check, MAX_TRIES, NUDGE, stop, treeHash } from "./stop-check.mjs";
+
+ let tmp, repo;
+ const oldLockHome = process.env.PEEP_LOCK_HOME;
+@@ -33,6 +33,19 @@ let tree = "t1";
+ const hash = () => tree;
+ const ev = (extra = {}) => ({ cwd: repo, session_id: "s1", ...extra });
+
++test("a turn ending in a request for approval is nudged once; a plain report is not (AV-202)", async () => {
++  const end = (last_assistant_message, extra = {}) => stop(ev({ last_assistant_message, ...extra }));
++  for (const q of ["Tests pass.\n\nShall I push it?", "Done.\n\nCan I add the deploy key now?", "Want me to release it, or wait?"]) expect(await end(q)).toEqual({ code: 2, message: NUDGE });
++  expect(await end("Shall I push it?", { stop_hook_active: true })).toEqual({ code: 0 });
++  expect(await end("Pushed 1a2b3c4. All 12 tests pass.")).toEqual({ code: 0 });
++  expect(await end("Should I use a lock? Yes: two sessions share the file.\n\nPushed 1a2b3c4.")).toEqual({ code: 0 });
++  expect(await end("The page now says where you can iron shirts.")).toEqual({ code: 0 });
++  expect(await stop(ev())).toEqual({ code: 0 });
++  withScript();
++  tree = "ask";
++  expect((await stop(ev({ last_assistant_message: "Shall I push it?" }), { run: fail, hash })).message).toContain("1 failing");
++});
++
+ test("does nothing without scripts/check.sh, even when check-fast exists", async () => {
+   fs.mkdirSync(path.join(repo, "scripts"));
+   fs.writeFileSync(path.join(repo, "scripts", "check-fast"), "exit 1");
