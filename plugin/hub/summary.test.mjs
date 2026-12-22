@@ -21,6 +21,7 @@ describe("one summary per run (AV-216)", () => {
     expect(s.failed).toEqual([{ repo: "Pollmap", ticket: "9", reason: "npm test: 2 failed", retry: agents[1].retry }]);
     expect(s.needsYou[0]).toMatchObject({ ticket: "S-5", commands: ["gh secret set CF_TOKEN"] });
 
+    writeFileSync(join(h, ".peep", "runs"), "packup: 1\n"); // the skills' run counts are a file of this name (AV-218)
     writeFileSync(join(h, ".peep", "hub-run.json"), JSON.stringify({ agents }));
     const first = closeRun(h, s, NOW);
     expect(first.notify).toBe(`Peep run: 1 landed, 1 failed, 1 needs you. ${first.file}`);
@@ -29,7 +30,7 @@ describe("one summary per run (AV-216)", () => {
     expect(page).toContain("## Failed\n- Pollmap 9: npm test: 2 failed [retries: 3 (rate limit");
     expect(page).toContain("## Needs you\n- datamap.uk S-5 Paste the token\n  - `gh secret set CF_TOKEN`");
     expect(closeRun(h, s, NOW).notify).toBe(null);
-    expect(readdirSync(join(h, ".peep", "runs"))).toHaveLength(1);
+    expect(readdirSync(join(h, ".peep", "summaries"))).toHaveLength(1);
     expect(latestSummary(h)).toBe(first.file);
   });
 

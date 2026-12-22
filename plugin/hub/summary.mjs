@@ -1,4 +1,4 @@
-// One summary per hub run (AV-216): landed / failed / needs you, written to <home>/.peep/runs/ and sent as exactly one notification.
+// One summary per hub run (AV-216): landed / failed / needs you, written to <home>/.peep/summaries/ and sent as exactly one notification.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseReport } from "./extras.mjs";
@@ -41,9 +41,10 @@ export function renderSummary(s, now) {
   ].join("\n");
 }
 
-export const runsDir = (home) => join(home, ".peep", "runs");
+/** Not .peep/runs: the skills keep their run counts in a file of that name. */
+export const runsDir = (home) => join(home, ".peep", "summaries");
 
-/** The newest summary page under .peep/runs, for the hub page's link; null when none. */
+/** The newest summary page under .peep/summaries, for the hub page's link; null when none. */
 export function latestSummary(home) {
   try {
     const f = readdirSync(runsDir(home)).filter((n) => /^\d{4}-\d\d-\d\d \d{4} summary\.md$/.test(n)).sort().at(-1);
